@@ -1,6 +1,7 @@
 import { man } from "../money";
 import { hasFlag, type PlayerState, type Stage } from "../player";
 import { investedValue } from "../portfolio";
+import { LIFE_EVENTS } from "./life";
 import type { GameEvent } from "./types";
 
 /**
@@ -310,6 +311,7 @@ export const EVENTS: readonly GameEvent[] = [
             loan: { kind: "car", balance: man(250), rateType: "fixed", rate: 0.03, yearsLeft: 5 },
           },
           { type: "cash", amount: -man(250) },
+          { type: "flag", flag: "has-car" },
           { type: "happiness", amount: 5 },
         ],
         lesson:
@@ -321,6 +323,7 @@ export const EVENTS: readonly GameEvent[] = [
         label: "中古車を現金で買う（80万円）",
         effects: [
           { type: "cash", amount: -man(80) },
+          { type: "flag", flag: "has-car" },
           { type: "happiness", amount: 3 },
         ],
         lesson: "手元のお金で買えば利息はかからない。必要な機能と予算から選ぶのが基本。",
@@ -1455,7 +1458,7 @@ export const GENERAL_EVENTS: readonly GameEvent[] = [
   },
 ];
 
-export const ALL_EVENTS: readonly GameEvent[] = [...EVENTS, ...GENERAL_EVENTS];
+export const ALL_EVENTS: readonly GameEvent[] = [...EVENTS, ...LIFE_EVENTS, ...GENERAL_EVENTS];
 
 export function findEvent(id: string): GameEvent | undefined {
   return ALL_EVENTS.find((e) => e.id === id);

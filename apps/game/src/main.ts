@@ -14,6 +14,7 @@ function render(root: HTMLElement, seed: number): void {
   for (const text of [
     "生き方",
     "70歳の純資産（実質）",
+    "運用の損益（名目）",
     "平均の幸福度",
     "経済的自立",
     "詐欺の被害",
@@ -28,6 +29,7 @@ function render(root: HTMLElement, seed: number): void {
     const cells = [
       label,
       formatYen(result.realNetWorth),
+      formatYen(result.investmentProfit),
       result.averageHappiness.toFixed(1),
       result.financialIndependenceAge === null ? "—" : `${result.financialIndependenceAge}歳`,
       formatYen(result.scamLoss),

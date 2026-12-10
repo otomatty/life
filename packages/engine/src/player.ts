@@ -86,6 +86,19 @@ export interface Insurance {
   fire: boolean;
   /** すすめられるままに入った割高な保険 */
   heavy: boolean;
+  /** 個人賠償責任保険（自転車事故など、人にけがをさせたとき） */
+  liability: boolean;
+  /** 地震保険（火災保険とセットで入る） */
+  earthquake: boolean;
+}
+
+/** 毎年続くお金の出入り（ペットの費用、習い事、副業の収入、家賃収入など）。金額は開始時点の物価。 */
+export interface Stream {
+  id: string;
+  label: string;
+  /** 年額。プラスは収入、マイナスは支出。 */
+  amount: Yen;
+  yearsLeft: number;
 }
 
 export interface PlayerStats {
@@ -94,6 +107,8 @@ export interface PlayerStats {
   scamLoss: Yen;
   forcedSales: number;
   revolvingYears: number;
+  /** 暗号資産・FX・起業などの勝負で増減したお金の合計 */
+  speculationGain: Yen;
 }
 
 export interface YearReport {
@@ -129,6 +144,7 @@ export interface PlayerState {
   family: Family;
   housing: Housing;
   insurance: Insurance;
+  streams: Stream[];
   /** 0〜100 */
   happiness: number;
   plan: YearPlan;
@@ -190,12 +206,27 @@ export function createPlayer(options: CreatePlayerOptions): PlayerState {
     },
     family: { married: false, spouseGross: 0, childAges: [] },
     housing: { kind: "parents", rent: 0, homeValue: 0 },
-    insurance: { medical: false, life: false, fire: false, heavy: false },
+    insurance: {
+      medical: false,
+      life: false,
+      fire: false,
+      heavy: false,
+      liability: false,
+      earthquake: false,
+    },
+    streams: [],
     happiness: 50,
     plan: defaultPlan(),
     flags: [],
     lessons: [],
-    stats: { taxPaid: 0, interestPaid: 0, scamLoss: 0, forcedSales: 0, revolvingYears: 0 },
+    stats: {
+      taxPaid: 0,
+      interestPaid: 0,
+      scamLoss: 0,
+      forcedSales: 0,
+      revolvingYears: 0,
+      speculationGain: 0,
+    },
     history: [],
     nextLoanId: 1,
   };

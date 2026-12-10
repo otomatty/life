@@ -99,9 +99,9 @@ export const STRATEGIES: Record<string, Strategy> = {
   gambler: {
     id: "gambler",
     label: "一発逆転",
-    preference: ["risky", "scam", "neutral", "prudent"],
+    preference: ["risky", "prudent", "neutral"],
     plan: (p) => ({
-      living: "comfortable",
+      living: "standard",
       monthlyInvest: monthlyShare(p, 0.12),
       allocation: { bond: 0, worldIndex: 0, domesticIndex: 0, growthStock: 1 },
     }),

@@ -31,6 +31,8 @@ export interface Portfolio {
   /** 定期預金。普通預金（生活費の口座）はプレイヤーの cash で持つ。 */
   deposit: Yen;
   positions: Record<Account, Record<InvestAssetId, Position>>;
+  /** これまでに投資に入れたお金と、売って受け取ったお金（運用の損益を出すため） */
+  flows: { bought: Yen; soldNet: Yen };
   nisa: {
     /** 年間枠の使用状況（年が変わったら0に戻す） */
     year: number;
@@ -55,6 +57,7 @@ export function createPortfolio(): Portfolio {
   return {
     deposit: 0,
     positions: { tsumitate: emptyPositions(), growth: emptyPositions(), taxable: emptyPositions() },
+    flows: { bought: 0, soldNet: 0 },
     nisa: { year: 0, tsumitateUsed: 0, growthUsed: 0, freedThisYear: 0, growthFreedThisYear: 0 },
   };
 }
@@ -148,6 +151,7 @@ export function buy(
   const position = p.positions[account][asset];
   position.value += limit;
   position.cost += limit;
+  p.flows.bought += limit;
   if (account === "tsumitate") p.nisa.tsumitateUsed += limit;
   if (account === "growth") p.nisa.growthUsed += limit;
   return { bought: limit, rejected: want - limit };
@@ -191,7 +195,13 @@ export function sell(
     p.nisa.freedThisYear += costPortion;
     if (account === "growth") p.nisa.growthFreedThisYear += costPortion;
   }
+  p.flows.soldNet += proceeds - tax;
   return { proceeds, realizedGain, tax, net: proceeds - tax };
+}
+
+/** 運用の損益（税引後）。今の評価額＋売って受け取った額−入れた額。 */
+export function investmentProfit(p: Portfolio): Yen {
+  return investedValue(p) + p.flows.soldNet - p.flows.bought;
 }
 
 /** すべての口座から売って、必要な手取り額をできるだけ用意する。課税口座→NISAの順に売る。 */

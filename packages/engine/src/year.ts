@@ -59,6 +59,9 @@ export function annualExpenses(p: PlayerState, priceIndex: number): Yen {
   if (p.insurance.life) real += premiums.life;
   if (p.insurance.fire && p.housing.kind === "own") real += premiums.fire;
   if (p.insurance.heavy) real += premiums.heavy;
+  if (p.insurance.liability) real += premiums.liability;
+  if (p.insurance.earthquake && p.housing.kind === "own") real += premiums.earthquake;
+  for (const stream of p.streams) if (stream.amount < 0) real -= stream.amount;
   let nominal = yen(real * priceIndex);
   if (p.housing.kind === "own") nominal += yen(p.housing.homeValue * COSTS.homeUpkeepRate);
   return nominal;
@@ -227,6 +230,11 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
     taxes += spouse.incomeTax + spouse.residentTax + spouse.socialInsurance;
   }
 
+  // 毎年続く収入（副業・家賃収入など。手取りの概算）
+  for (const stream of p.streams) {
+    if (stream.amount > 0) income += yen(stream.amount * priceIndex);
+  }
+
   // 2. 住まい（実家→1人暮らし→家族向け賃貸）
   if (
     p.housing.kind === "parents" &&
@@ -260,6 +268,8 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
   if (p.loans.some((l) => l.kind === "revolving" && l.balance > 0)) p.stats.revolvingYears += 1;
   p.loans = p.loans.filter((l) => l.balance > 0);
   p.cash += income - expenses - loanPayments;
+  for (const stream of p.streams) stream.yearsLeft -= 1;
+  p.streams = p.streams.filter((s) => s.yearsLeft > 0);
 
   // 4. 先取りの積立
   let invested = 0;

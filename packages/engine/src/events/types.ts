@@ -77,6 +77,8 @@ export type Effect =
   | { type: "allocation"; allocation: Record<InvestAssetId, number> }
   | { type: "monthlyInvestAtLeast"; amount: Yen }
   | { type: "invest"; asset: InvestAssetId; ratioOfCash: number }
+  /** 決まった金額（開始時点の物価）で商品を買う */
+  | { type: "investAmount"; asset: InvestAssetId; amount: Yen }
   | { type: "toDeposit"; ratioOfCash: number }
   | {
       type: "sellRatio";
@@ -87,7 +89,25 @@ export type Effect =
   | { type: "lose"; amount: Yen; scam: boolean }
   | { type: "refinanceToFixed"; rate: number; fee: Yen }
   | { type: "prepayMortgage"; ratioOfCash: number }
-  | { type: "chance"; probability: number; success: readonly Effect[]; failure: readonly Effect[] };
+  | { type: "chance"; probability: number; success: readonly Effect[]; failure: readonly Effect[] }
+  /** 毎年続くお金の出入りを追加する（同じIDなら置き換え） */
+  | { type: "stream"; id: string; label: string; amount: Yen; years: number }
+  | { type: "endStream"; id: string }
+  /** 実家を出て賃貸に住む */
+  | { type: "moveOut" }
+  /**
+   * 手元のお金の一部で勝負する。当たれば賭けた額が winMultiple 倍に、
+   * 外れれば loseMultiple 倍（0なら全部失う）になる。
+   */
+  | {
+      type: "speculate";
+      ratioOfCash: number;
+      winProbability: number;
+      winMultiple: number;
+      loseMultiple: number;
+    }
+  /** 持っている商品の値段をまとめて変える（大化け・不祥事など） */
+  | { type: "positionMultiplier"; asset: InvestAssetId; multiplier: number };
 
 export interface EventChoice {
   id: string;

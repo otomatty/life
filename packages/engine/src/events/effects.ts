@@ -109,6 +109,9 @@ function applyEffect(p: PlayerState, e: Effect, ctx: EffectContext, out: EffectR
       investAmount(p, e.asset, amount, ctx.rules);
       return;
     }
+    case "investAmount":
+      investAmount(p, e.asset, yen(e.amount * scale), ctx.rules);
+      return;
     case "toDeposit": {
       const amount = yen(Math.max(0, p.cash) * e.ratioOfCash);
       p.cash -= amount;
@@ -148,6 +151,36 @@ function applyEffect(p: PlayerState, e: Effect, ctx: EffectContext, out: EffectR
       if (!mortgage) return;
       const paid = prepay(mortgage, yen(Math.max(0, p.cash) * e.ratioOfCash));
       p.cash -= paid;
+      return;
+    }
+    case "stream": {
+      p.streams = p.streams.filter((s) => s.id !== e.id);
+      p.streams.push({ id: e.id, label: e.label, amount: e.amount, yearsLeft: e.years });
+      return;
+    }
+    case "endStream":
+      p.streams = p.streams.filter((s) => s.id !== e.id);
+      return;
+    case "moveOut":
+      if (p.housing.kind === "parents") {
+        p.housing = { kind: "rent", rent: COSTS.rentSingle, homeValue: 0 };
+      }
+      return;
+    case "speculate": {
+      const stake = yen(Math.max(0, p.cash) * e.ratioOfCash);
+      if (stake <= 0) return;
+      const win = ctx.rng.chance(e.winProbability);
+      out.outcomes.push(win);
+      const change = yen(stake * ((win ? e.winMultiple : e.loseMultiple) - 1));
+      p.cash += change;
+      p.stats.speculationGain += change;
+      return;
+    }
+    case "positionMultiplier": {
+      for (const account of ACCOUNTS) {
+        const position = p.portfolio.positions[account][e.asset];
+        position.value = yen(position.value * e.multiplier);
+      }
       return;
     }
     case "chance": {

@@ -1,6 +1,6 @@
 import { type Yen, yen } from "./money";
 
-export type LoanKind = "mortgage" | "scholarship" | "car" | "revolving" | "restructured";
+export type LoanKind = "mortgage" | "scholarship" | "car" | "revolving" | "restructured" | "margin";
 export type RateType = "fixed" | "variable";
 
 export const LOAN_LABEL: Record<LoanKind, string> = {
@@ -9,6 +9,7 @@ export const LOAN_LABEL: Record<LoanKind, string> = {
   car: "自動車ローン",
   revolving: "リボ払い",
   restructured: "債務整理後の返済",
+  margin: "投資のための借入",
 };
 
 export interface Loan {

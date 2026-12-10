@@ -2,12 +2,17 @@ import { describe, expect, test } from "bun:test";
 import {
   ALL_EVENTS,
   applyAction,
+  applyEffects,
   createGame,
+  currentMarket,
   finalResult,
   findEvent,
   type GameState,
+  investmentProfit,
   man,
   playGame,
+  Rng,
+  RULES_2026,
   SQUARE_KINDS,
   STAGES,
   STRATEGIES,
@@ -143,5 +148,58 @@ describe("ゲームの進行", () => {
     expect(a?.history.map((r) => r.regime)).toEqual(b?.history.map((r) => r.regime) ?? []);
     if (!a) throw new Error("プレイヤーAがいません");
     expect(finalResult(g, a).score).toBeGreaterThan(0);
+  });
+});
+
+describe("イベントの効果", () => {
+  const ctxOf = (g: GameState) => ({
+    market: currentMarket(g),
+    rules: RULES_2026,
+    rng: new Rng(1),
+  });
+
+  test("毎年続く支出は、決算のたびに引かれ、期間が終わると消える", () => {
+    let g = newGame(21);
+    const p = g.players[0];
+    if (!p) throw new Error("no player");
+    applyEffects(
+      p,
+      [{ type: "stream", id: "pet", label: "ペット", amount: -man(20), years: 2 }],
+      ctxOf(g),
+    );
+    g = { ...g, players: [p] };
+    g = applyAction(g, { type: "endYear" });
+    expect(g.players[0]?.streams.length).toBe(1);
+    g = applyAction(g, { type: "endYear" });
+    expect(g.players[0]?.streams.length).toBe(0);
+  });
+
+  test("勝負は賭けた額だけが増減し、記録される", () => {
+    const g = newGame(22);
+    const p = g.players[0];
+    if (!p) throw new Error("no player");
+    p.cash = man(100);
+    applyEffects(
+      p,
+      [{ type: "speculate", ratioOfCash: 0.5, winProbability: 0, winMultiple: 3, loseMultiple: 0 }],
+      ctxOf(g),
+    );
+    expect(p.cash).toBe(man(50));
+    expect(p.stats.speculationGain).toBe(-man(50));
+  });
+
+  test("持っている株の値段をまとめて変えられ、運用の損益に反映される", () => {
+    const g = newGame(23);
+    const p = g.players[0];
+    if (!p) throw new Error("no player");
+    p.cash = man(100);
+    applyEffects(p, [{ type: "investAmount", asset: "growthStock", amount: man(100) }], ctxOf(g));
+    expect(investmentProfit(p.portfolio)).toBe(0);
+    applyEffects(
+      p,
+      [{ type: "positionMultiplier", asset: "growthStock", multiplier: 0.5 }],
+      ctxOf(g),
+    );
+    expect(investmentProfit(p.portfolio)).toBe(-man(50));
   });
 });

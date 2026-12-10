@@ -46,7 +46,14 @@ export const COSTS = {
   homeUpkeepRate: 0.012,
   /** 住宅の価値の目減り（年率） */
   homeDepreciation: 0.012,
-  premiums: { medical: man(4), life: man(6), fire: man(3), heavy: man(36) },
+  premiums: {
+    medical: man(4),
+    life: man(6),
+    fire: man(3),
+    heavy: man(36),
+    liability: 2_000,
+    earthquake: man(2),
+  },
   /** 退職金（勤続年数×退職前の年収×この率） */
   severanceRate: 0.075,
   /** リボ払いの手数料（実質年率） */

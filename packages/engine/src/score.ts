@@ -1,6 +1,7 @@
 import type { GameState } from "./game";
 import { type Yen, yen } from "./money";
 import type { PlayerState } from "./player";
+import { investmentProfit } from "./portfolio";
 
 /** 生活費の何年分の金融資産があれば「経済的に自立した」とみなすか（年4%の取り崩しの目安） */
 export const FI_MULTIPLE = 25;
@@ -15,6 +16,8 @@ export interface FinalResult {
   /** 金融資産が生活費の25年分に届いた年齢。届かなければ null。 */
   financialIndependenceAge: number | null;
   scamLoss: Yen;
+  /** 投資の損益（税引後）と、暗号資産・FXなどの勝負の損益の合計 */
+  investmentProfit: Yen;
   interestPaid: Yen;
   taxPaid: Yen;
   score: number;
@@ -49,6 +52,7 @@ export function finalResult(game: GameState, p: PlayerState): FinalResult {
     averageHappiness: Math.round(averageHappiness * 10) / 10,
     financialIndependenceAge: fiAge,
     scamLoss: p.stats.scamLoss,
+    investmentProfit: investmentProfit(p.portfolio) + p.stats.speculationGain,
     interestPaid: p.stats.interestPaid,
     taxPaid: p.stats.taxPaid,
     score,
