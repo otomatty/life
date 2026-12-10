@@ -1,0 +1,336 @@
+import { baseRaise, COSTS, LIVING_HAPPINESS } from "./costs";
+import type { Loan } from "./loan";
+import { payLoanYear } from "./loan";
+import { type MarketYear, REGIME_LABEL, type Regime } from "./market";
+import { clamp, man, type Yen, yen } from "./money";
+import type { PlayerState, YearReport } from "./player";
+import { addFlag, totalDebt } from "./player";
+import {
+  applyMarketReturns,
+  buy,
+  INVEST_ASSET_IDS,
+  type InvestAssetId,
+  raiseCash,
+  rollNisaYear,
+  totalFinancialAssets,
+} from "./portfolio";
+import type { Rng } from "./rng";
+import type { Rules } from "./rules";
+import { basicPension, earningsRelatedPension, takeHomePay } from "./tax";
+
+const UNEMPLOYMENT_CHANCE: Record<Regime, number> = {
+  boom: 0.005,
+  normal: 0.01,
+  recession: 0.03,
+  crisis: 0.07,
+};
+
+const REGIME_RAISE: Record<Regime, number> = {
+  boom: 0.01,
+  normal: 0,
+  recession: -0.01,
+  crisis: -0.02,
+};
+
+export interface YearContext {
+  yearIndex: number;
+  market: MarketYear;
+  rules: Rules;
+  rng: Rng;
+}
+
+/** 年間の生活費・住居費・教育費・保険料（名目）。物価の上昇を反映する。 */
+export function annualExpenses(p: PlayerState, priceIndex: number): Yen {
+  let real = 0;
+  if (p.career.status === "student") {
+    real += COSTS.studentLiving + COSTS.tuition[p.career.education];
+  } else {
+    real += COSTS.living[p.plan.living] * (p.family.married ? COSTS.marriedMultiplier : 1);
+  }
+  for (const age of p.family.childAges) {
+    if (age < COSTS.childIndependentAge) real += COSTS.childBase + COSTS.education(age);
+  }
+  if (p.housing.kind === "parents" && p.career.status === "employed") {
+    real += COSTS.parentsContribution;
+  }
+  if (p.housing.kind === "rent") real += p.housing.rent;
+  const { premiums } = COSTS;
+  if (p.insurance.medical) real += premiums.medical;
+  if (p.insurance.life) real += premiums.life;
+  if (p.insurance.fire && p.housing.kind === "own") real += premiums.fire;
+  if (p.insurance.heavy) real += premiums.heavy;
+  let nominal = yen(real * priceIndex);
+  if (p.housing.kind === "own") nominal += yen(p.housing.homeValue * COSTS.homeUpkeepRate);
+  return nominal;
+}
+
+export function netWorth(p: PlayerState): Yen {
+  const home = p.housing.kind === "own" ? p.housing.homeValue : 0;
+  return p.cash + totalFinancialAssets(p.portfolio) + home - totalDebt(p);
+}
+
+function nextLoanId(p: PlayerState): string {
+  const id = `loan-${p.nextLoanId}`;
+  p.nextLoanId += 1;
+  return id;
+}
+
+/** 借金を追加する（IDは自動で付ける） */
+export function addLoan(p: PlayerState, loan: Omit<Loan, "id">): Loan {
+  const created: Loan = { ...loan, id: nextLoanId(p) };
+  p.loans.push(created);
+  return created;
+}
+
+/** 足りないお金を、預金→投資の売却→リボ払いの順で埋める。 */
+export function coverShortfall(p: PlayerState, rules: Rules, notes: string[]): Yen {
+  let tax = 0;
+  if (p.cash >= 0) return tax;
+  const fromDeposit = Math.min(p.portfolio.deposit, -p.cash);
+  if (fromDeposit > 0) {
+    p.portfolio.deposit -= fromDeposit;
+    p.cash += fromDeposit;
+    notes.push("お金が足りず、定期預金を取り崩した");
+  }
+  if (p.cash < 0) {
+    const raised = raiseCash(p.portfolio, -p.cash, rules);
+    if (raised.net > 0) {
+      p.cash += raised.net;
+      tax += raised.tax;
+      p.stats.forcedSales += 1;
+      notes.push("お金が足りず、投資を売って生活費に充てた");
+    }
+  }
+  if (p.cash < 0) {
+    const shortfall = -p.cash;
+    const existing = p.loans.find((l) => l.kind === "revolving");
+    if (existing) {
+      existing.balance += shortfall;
+      existing.fixedPayment = Math.max(existing.fixedPayment ?? 0, yen(existing.balance * 0.25));
+    } else {
+      addLoan(p, {
+        kind: "revolving",
+        balance: shortfall,
+        rateType: "fixed",
+        rate: COSTS.revolvingRate,
+        yearsLeft: 0,
+        fixedPayment: Math.max(man(12), yen(shortfall * 0.25)),
+      });
+    }
+    p.cash = 0;
+    notes.push("それでも足りず、リボ払いで借りた（手数料は年15%）");
+  }
+  return tax;
+}
+
+/**
+ * リボ払いの残高が返せない水準までふくらんだら、債務整理をした扱いにする。
+ * 以後の利息はなくなり5年で返すが、幸福度が大きく下がり、記録が残る。
+ */
+export function restructureIfOverwhelmed(
+  p: PlayerState,
+  priceIndex: number,
+  notes: string[],
+): boolean {
+  const index = p.loans.findIndex((l) => l.kind === "revolving");
+  const revolving = p.loans[index];
+  if (!revolving) return false;
+  const limit = Math.max(yen(man(300) * priceIndex), yen(p.career.gross * 0.8));
+  if (revolving.balance <= limit) return false;
+  p.loans[index] = {
+    id: revolving.id,
+    kind: "restructured",
+    balance: revolving.balance,
+    rateType: "fixed",
+    rate: 0,
+    yearsLeft: 5,
+  };
+  addFlag(p, "debt-restructured");
+  notes.push(
+    "返済が追いつかず、専門家に相談して債務整理をした。今後の利息はなくなったが、しばらくは新たな借入やカードの利用が難しくなる",
+  );
+  return true;
+}
+
+function allocationWeights(p: PlayerState): [InvestAssetId, number][] {
+  const entries = INVEST_ASSET_IDS.map((id) => [id, Math.max(0, p.plan.allocation[id])] as const);
+  const total = entries.reduce((sum, [, w]) => sum + w, 0);
+  if (total <= 0) return [["worldIndex", 1]];
+  return entries.filter(([, w]) => w > 0).map(([id, w]) => [id, w / total]);
+}
+
+/** お金を商品に振り分けて買う。NISAを使う設定なら、つみたて枠→成長枠→課税口座の順に入れる。 */
+export function investAmount(p: PlayerState, asset: InvestAssetId, amount: Yen, rules: Rules): Yen {
+  let rest = Math.min(amount, Math.max(0, p.cash));
+  const spent = rest;
+  if (rest <= 0) return 0;
+  if (p.plan.useNisa) {
+    rest = buy(p.portfolio, "tsumitate", asset, rest, rules, p.age).rejected;
+    rest = buy(p.portfolio, "growth", asset, rest, rules, p.age).rejected;
+  }
+  buy(p.portfolio, "taxable", asset, rest, rules, p.age);
+  p.cash -= spent;
+  return spent;
+}
+
+/** 1年分の決算。プレイヤーの状態を直接書き換え、結果の報告を返す。 */
+export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
+  const { market, rules, rng, yearIndex } = ctx;
+  const notes: string[] = [];
+  const priceIndex = market.priceIndex;
+  rollNisaYear(p.portfolio, yearIndex);
+
+  // 1. 進路と仕事
+  if (p.career.status === "student" && p.age >= p.career.graduateAge) {
+    p.career.status = "employed";
+    p.career.gross = yen(p.career.gross * priceIndex);
+    notes.push("卒業して働き始めた");
+  }
+  let income = 0;
+  let taxes = 0;
+  if (p.career.status === "student") {
+    income += yen((COSTS.parentSupport + COSTS.partTime) * priceIndex);
+  } else if (p.career.status === "employed") {
+    if (p.age >= p.career.retireAge) {
+      const years = p.career.employeeMonths / 12;
+      const severance = yen(years * p.career.gross * COSTS.severanceRate);
+      p.career.status = "retired";
+      income += severance;
+      notes.push("定年で退職し、退職金を受け取った");
+    } else {
+      let gross = p.career.gross;
+      if (rng.chance(UNEMPLOYMENT_CHANCE[market.regime])) {
+        gross = yen(gross * 0.5);
+        notes.push("会社の業績悪化で一時的に職を失い、収入が半分になった");
+      }
+      const pay = takeHomePay(gross, p.age, rules);
+      income += pay.takeHome;
+      taxes += pay.incomeTax + pay.residentTax + pay.socialInsurance;
+      p.career.employeeMonths += 12;
+      p.career.earningsTotal += gross;
+    }
+  }
+  if (p.age >= rules.pension.startAge) {
+    // 国民年金は20〜60歳の40年間すべて納めた前提（簡易モデル）
+    const basic = basicPension(rules.pension.basicFullMonths, rules);
+    const employeeYears = p.career.employeeMonths / 12;
+    const avg = employeeYears > 0 ? p.career.earningsTotal / employeeYears : 0;
+    const employeePart = earningsRelatedPension(p.career.employeeMonths, avg, rules);
+    // 年金は物価に連動するが、マクロ経済スライドで伸びは物価よりやや小さい
+    const indexation = 1 + (priceIndex - 1) * 0.8;
+    const pension = yen((basic + employeePart) * indexation * rules.pension.netRatio);
+    income += pension;
+  }
+  if (p.family.married && p.family.spouseGross > 0 && p.age < 65) {
+    const spouse = takeHomePay(yen(p.family.spouseGross * priceIndex), p.age, rules);
+    income += spouse.takeHome;
+    taxes += spouse.incomeTax + spouse.residentTax + spouse.socialInsurance;
+  }
+
+  // 2. 住まい（実家→1人暮らし→家族向け賃貸）
+  if (
+    p.housing.kind === "parents" &&
+    p.career.status === "employed" &&
+    (p.age >= 25 || p.family.married)
+  ) {
+    p.housing = {
+      kind: "rent",
+      rent: p.family.married ? COSTS.rentFamily : COSTS.rentSingle,
+      homeValue: 0,
+    };
+    notes.push("実家を出て賃貸に住み始めた");
+  }
+  if (
+    p.housing.kind === "rent" &&
+    p.family.childAges.length > 0 &&
+    p.housing.rent < COSTS.rentFamily
+  ) {
+    p.housing.rent = COSTS.rentFamily;
+    notes.push("家族が増えて広い部屋に引っ越した");
+  }
+
+  // 3. 支出と返済
+  const expenses = annualExpenses(p, priceIndex);
+  let loanPayments = 0;
+  for (const loan of p.loans) {
+    const result = payLoanYear(loan, market.policyRate, p.age);
+    loanPayments += result.payment;
+    p.stats.interestPaid += result.interest;
+  }
+  if (p.loans.some((l) => l.kind === "revolving" && l.balance > 0)) p.stats.revolvingYears += 1;
+  p.loans = p.loans.filter((l) => l.balance > 0);
+  p.cash += income - expenses - loanPayments;
+
+  // 4. 先取りの積立
+  let invested = 0;
+  const investBudget = p.plan.monthlyInvest * 12;
+  if (investBudget > 0 && p.cash > 0) {
+    const budget = Math.min(investBudget, p.cash);
+    for (const [asset, weight] of allocationWeights(p)) {
+      invested += investAmount(p, asset, yen(budget * weight), rules);
+    }
+    if (budget < investBudget) notes.push("お金が足りず、予定どおりには積み立てられなかった");
+  }
+  const depositBudget = Math.min(p.plan.monthlyDeposit * 12, Math.max(0, p.cash));
+  if (depositBudget > 0) {
+    p.cash -= depositBudget;
+    p.portfolio.deposit += depositBudget;
+  }
+
+  // 5. 市場の値動き
+  const returns = applyMarketReturns(p.portfolio, market, rules);
+  taxes += returns.depositTax;
+  if (p.housing.kind === "own") {
+    p.housing.homeValue = yen(
+      p.housing.homeValue * (1 + market.inflation) * (1 - COSTS.homeDepreciation),
+    );
+  }
+
+  // 6. 足りなければ取り崩し・借入
+  taxes += coverShortfall(p, rules, notes);
+  p.stats.taxPaid += taxes;
+  const restructured = restructureIfOverwhelmed(p, priceIndex, notes);
+
+  // 7. 幸福度
+  let happiness = p.happiness + LIVING_HAPPINESS[p.plan.living];
+  if (p.loans.some((l) => l.kind === "revolving")) happiness -= 3;
+  if (restructured) happiness -= 15;
+  const monthly = expenses / 12;
+  const buffer = monthly > 0 ? (p.cash + p.portfolio.deposit) / monthly : 12;
+  if (buffer < 1) happiness -= 2;
+  else if (buffer >= 6) happiness += 1;
+  happiness += (50 - happiness) * 0.05;
+  p.happiness = clamp(Math.round(happiness), 0, 100);
+
+  // 8. 来年に向けて（昇給・加齢）
+  if (p.career.status === "employed") {
+    const raise = Math.max(
+      -0.03,
+      baseRaise(p.age) + REGIME_RAISE[market.regime] + market.inflation * 0.5,
+    );
+    p.career.gross = yen(p.career.gross * (1 + raise));
+  }
+  const report: YearReport = {
+    yearIndex,
+    age: p.age,
+    regime: REGIME_LABEL[market.regime],
+    income,
+    expenses,
+    loanPayments,
+    invested,
+    investmentGain: returns.investmentGain,
+    taxes,
+    cash: p.cash,
+    financialAssets: totalFinancialAssets(p.portfolio),
+    debt: totalDebt(p),
+    netWorth: netWorth(p),
+    realNetWorth: yen(netWorth(p) / priceIndex),
+    livingCost: expenses,
+    happiness: p.happiness,
+    notes,
+  };
+  p.history.push(report);
+  p.age += 1;
+  p.family.childAges = p.family.childAges.map((a) => a + 1);
+  return report;
+}

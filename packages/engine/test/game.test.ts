@@ -1,0 +1,147 @@
+import { describe, expect, test } from "bun:test";
+import {
+  ALL_EVENTS,
+  applyAction,
+  createGame,
+  finalResult,
+  findEvent,
+  type GameState,
+  man,
+  playGame,
+  SQUARE_KINDS,
+  STAGES,
+  STRATEGIES,
+} from "../src/index";
+
+function newGame(seed = 1): GameState {
+  return createGame({ seed, endAge: 30 }, [{ id: "a", name: "A", education: "highSchool" }]);
+}
+
+describe("イベントの定義", () => {
+  test("IDが重複していない", () => {
+    const ids = ALL_EVENTS.map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test("すべてのイベントに解説付きの選択肢がある", () => {
+    for (const e of ALL_EVENTS) {
+      expect(e.choices.length).toBeGreaterThan(0);
+      expect(e.stages.length).toBeGreaterThan(0);
+      for (const c of e.choices) {
+        expect(c.lesson.length).toBeGreaterThan(10);
+        expect(c.tags.length).toBeGreaterThan(0);
+      }
+      const choiceIds = e.choices.map((c) => c.id);
+      expect(new Set(choiceIds).size).toBe(choiceIds.length);
+    }
+  });
+
+  test("一般イベントを除き、選択肢は2つ以上ある", () => {
+    const tooFew = ALL_EVENTS.filter((e) => e.weight > 1 && e.choices.length < 2).map((e) => e.id);
+    expect(tooFew).toEqual([]);
+  });
+
+  test("どの年代のどのマスにも、条件なしで起きるイベントが1つ以上ある", () => {
+    for (const stage of STAGES) {
+      for (const square of SQUARE_KINDS) {
+        const found = ALL_EVENTS.some(
+          (e) => e.square === square && e.stages.includes(stage) && !e.condition && !e.once,
+        );
+        expect(`${stage}/${square}:${found}`).toBe(`${stage}/${square}:true`);
+      }
+    }
+  });
+
+  test("詐欺のイベントには、だまされない選択肢がある", () => {
+    for (const e of ALL_EVENTS.filter((x) => x.topic === "fraud")) {
+      expect(e.choices.some((c) => c.tags.includes("prudent"))).toBe(true);
+    }
+  });
+});
+
+describe("ゲームの進行", () => {
+  test("操作しても元の状態は変わらない", () => {
+    const game = newGame();
+    const before = JSON.stringify(game);
+    applyAction(game, { type: "setPlan", playerId: "a", plan: { monthlyInvest: man(1) } });
+    applyAction(game, { type: "endYear" });
+    expect(JSON.stringify(game)).toBe(before);
+  });
+
+  test("同じ操作の列からは同じ結果になる", () => {
+    const run = (): GameState => {
+      let g = newGame(9);
+      for (let i = 0; i < 5; i++) {
+        g = applyAction(g, { type: "land", playerId: "a", square: "life" });
+        const pending = g.pending["a"];
+        if (pending) {
+          const choice = findEvent(pending.eventId)?.choices[0];
+          if (choice) g = applyAction(g, { type: "choose", playerId: "a", choiceId: choice.id });
+        }
+        g = applyAction(g, { type: "endYear" });
+      }
+      return g;
+    };
+    expect(JSON.stringify(run())).toBe(JSON.stringify(run()));
+  });
+
+  test("イベントを選ぶまで年を終えられない", () => {
+    let g = newGame(3);
+    g = applyAction(g, { type: "land", playerId: "a", square: "trap" });
+    expect(g.pending["a"]).not.toBeNull();
+    expect(() => applyAction(g, { type: "endYear" })).toThrow();
+  });
+
+  test("一生に一度のイベントは二度起きない", () => {
+    let g = newGame(4);
+    let count = 0;
+    for (let i = 0; i < 40; i++) {
+      g = applyAction(g, { type: "land", playerId: "a", square: "life" });
+      const pending = g.pending["a"];
+      if (!pending) continue;
+      if (pending.eventId === "first-credit-card") count++;
+      const choice = findEvent(pending.eventId)?.choices.at(-1);
+      if (choice) g = applyAction(g, { type: "choose", playerId: "a", choiceId: choice.id });
+    }
+    expect(count).toBeLessThanOrEqual(1);
+  });
+
+  test("保存して読み込んでも同じ状態（JSONで往復できる）", () => {
+    const g = playGame(5, [{ id: "s", strategy: "steady" }], 40);
+    const restored = JSON.parse(JSON.stringify(g)) as GameState;
+    expect(restored).toEqual(g);
+  });
+
+  test("終了年齢まで進むとゲームが終わる", () => {
+    const g = playGame(6, [{ id: "s", strategy: "steady" }], 30);
+    expect(g.finished).toBe(true);
+    expect(g.players[0]?.history.length).toBe(30 - 18 + 1);
+    expect(() => applyAction(g, { type: "endYear" })).toThrow();
+  });
+
+  test("年末の報告に不正な数値が入らない", () => {
+    for (const strategy of Object.keys(STRATEGIES)) {
+      const g = playGame(11, [{ id: "x", strategy }]);
+      for (const r of g.players[0]?.history ?? []) {
+        for (const value of [r.income, r.expenses, r.netWorth, r.realNetWorth, r.cash]) {
+          expect(Number.isInteger(value)).toBe(true);
+        }
+        expect(r.cash).toBeGreaterThanOrEqual(0);
+        expect(r.happiness).toBeGreaterThanOrEqual(0);
+        expect(r.happiness).toBeLessThanOrEqual(100);
+      }
+    }
+  });
+
+  test("複数人で同じ市場を体験する", () => {
+    const g = playGame(12, [
+      { id: "a", strategy: "steady" },
+      { id: "b", strategy: "cashOnly" },
+    ]);
+    const a = g.players.find((p) => p.id === "a");
+    const b = g.players.find((p) => p.id === "b");
+    expect(a?.history.map((r) => r.regime)).toEqual(b?.history.map((r) => r.regime) ?? []);
+    if (!a) throw new Error("プレイヤーAがいません");
+    expect(finalResult(g, a).score).toBeGreaterThan(0);
+  });
+});
