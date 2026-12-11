@@ -1,3 +1,12 @@
+import {
+  DEFAULT_JOB_ID,
+  type Education,
+  educationFactor,
+  jobById,
+  levelOf,
+  meetsEducation,
+  studyYearsFor,
+} from "./jobs";
 import type { Loan } from "./loan";
 import { man, type Yen } from "./money";
 import { createPortfolio, type InvestAssetId, type Portfolio } from "./portfolio";
@@ -21,7 +30,6 @@ export function stageOf(age: number): Stage {
   return "senior";
 }
 
-export type Education = "highSchool" | "vocational" | "university";
 export const EDUCATION_LABEL: Record<Education, string> = {
   highSchool: "高校卒業後に就職",
   vocational: "専門学校（2年）",
@@ -35,8 +43,18 @@ export const LIVING_LABEL: Record<LivingLevel, string> = {
   comfortable: "ゆとり",
 };
 
+/** 学びへの投資（資格の勉強・講座など） */
+export type StudyLevel = "none" | "light" | "serious";
+export const STUDY_LABEL: Record<StudyLevel, string> = {
+  none: "しない",
+  light: "少し学ぶ（月1万円）",
+  serious: "本気で学ぶ（月3万円）",
+};
+
 export interface YearPlan {
   living: LivingLevel;
+  /** 学びへの投資。経験値が早くたまり、レベルアップが早くなる。 */
+  study: StudyLevel;
   /** 毎月の積立額（給料日に先取りする） */
   monthlyInvest: Yen;
   /** 積立の配分（合計が1でなくてもよい。比率として使う） */
@@ -52,7 +70,19 @@ export type CareerStatus = "student" | "employed" | "retired";
 export interface Career {
   status: CareerStatus;
   education: Education;
-  /** 額面年収。学生の間は卒業後の見込み額。 */
+  /** 職業（jobs.ts の id） */
+  jobId: string;
+  /** 職業のレベル（1〜6） */
+  level: number;
+  /** 次のレベルに向けてたまっている経験値 */
+  exp: number;
+  /** その人だけの年収の上乗せ（転職の成功、昇進、再雇用での減額など） */
+  personal: number;
+  /** 世の中の賃金の水準（開始時点=1）。物価と景気で毎年変わる。 */
+  wageIndex: number;
+  /** 最後に転職した年齢 */
+  jobChangedAt: number;
+  /** 額面年収（職業・レベル・賃金の水準から計算した値）。学生の間は卒業後の見込み額。 */
   gross: Yen;
   graduateAge: number;
   /** 厚生年金に入っていた月数 */
@@ -129,6 +159,10 @@ export interface YearReport {
   realNetWorth: Yen;
   livingCost: Yen;
   happiness: number;
+  /** その年の職業・レベル・額面年収（年収はその年のブレを含む） */
+  jobId: string;
+  jobLevel: number;
+  gross: Yen;
   notes: string[];
 }
 
@@ -159,25 +193,17 @@ export interface PlayerState {
 export interface CreatePlayerOptions {
   id: string;
   name: string;
-  education: Education;
+  /** 目指す職業。指定がなければ会社員（事務・企画）。 */
+  jobId?: string;
+  /** 学歴。指定がなければ職業に必要な学歴。足りない場合は必要な学歴まで進学する。 */
+  education?: Education;
   startAge?: number;
 }
-
-const STARTING_GROSS: Record<Education, Yen> = {
-  highSchool: man(250),
-  vocational: man(280),
-  university: man(320),
-};
-
-const STUDY_YEARS: Record<Education, number> = {
-  highSchool: 0,
-  vocational: 2,
-  university: 4,
-};
 
 export function defaultPlan(): YearPlan {
   return {
     living: "standard",
+    study: "none",
     monthlyInvest: 0,
     allocation: { bond: 0, worldIndex: 1, domesticIndex: 0, growthStock: 0 },
     useNisa: false,
@@ -187,7 +213,10 @@ export function defaultPlan(): YearPlan {
 
 export function createPlayer(options: CreatePlayerOptions): PlayerState {
   const startAge = options.startAge ?? 18;
-  const studyYears = STUDY_YEARS[options.education];
+  const job = jobById(options.jobId ?? DEFAULT_JOB_ID);
+  const wanted = options.education ?? job.education;
+  const education = meetsEducation(job, wanted) ? wanted : job.education;
+  const studyYears = studyYearsFor(job, education);
   return {
     id: options.id,
     name: options.name,
@@ -197,12 +226,18 @@ export function createPlayer(options: CreatePlayerOptions): PlayerState {
     loans: [],
     career: {
       status: studyYears > 0 ? "student" : "employed",
-      education: options.education,
-      gross: STARTING_GROSS[options.education],
+      education,
+      jobId: job.id,
+      level: 1,
+      exp: 0,
+      personal: 1,
+      wageIndex: 1,
+      jobChangedAt: startAge + studyYears,
+      gross: Math.round(levelOf(job, 1).gross * educationFactor(job, education)),
       graduateAge: startAge + studyYears,
       employeeMonths: 0,
       earningsTotal: 0,
-      retireAge: 65,
+      retireAge: job.kind === "selfEmployed" ? 100 : 65,
     },
     family: { married: false, spouseGross: 0, childAges: [] },
     housing: { kind: "parents", rent: 0, homeValue: 0 },

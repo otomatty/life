@@ -5,8 +5,10 @@ import {
   applyEffects,
   createGame,
   currentMarket,
+  type Effect,
   finalResult,
   findEvent,
+  findJob,
   type GameState,
   investmentProfit,
   man,
@@ -54,6 +56,32 @@ describe("イベントの定義", () => {
         );
         expect(`${stage}/${square}:${found}`).toBe(`${stage}/${square}:true`);
       }
+    }
+  });
+
+  test("効果が指している職業は存在し、確率は0〜1の範囲にある", () => {
+    const visit = (effects: readonly Effect[]): void => {
+      for (const e of effects) {
+        if (e.type === "job") expect(findJob(e.jobId)?.id).toBe(e.jobId);
+        if (e.type === "chance") {
+          expect(e.probability).toBeGreaterThan(0);
+          expect(e.probability).toBeLessThanOrEqual(1);
+          visit(e.success);
+          visit(e.failure);
+        }
+        if (e.type === "speculate") {
+          expect(e.winProbability).toBeGreaterThan(0);
+          expect(e.winProbability).toBeLessThan(1);
+        }
+      }
+    };
+    for (const e of ALL_EVENTS) for (const c of e.choices) visit(c.effects);
+  });
+
+  test("イベントは150種類以上あり、どのマスにも10種類以上ある", () => {
+    expect(ALL_EVENTS.length).toBeGreaterThanOrEqual(150);
+    for (const square of SQUARE_KINDS) {
+      expect(ALL_EVENTS.filter((e) => e.square === square).length).toBeGreaterThanOrEqual(10);
     }
   });
 

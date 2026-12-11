@@ -1,5 +1,5 @@
 import type { Loan } from "../loan";
-import type { MarketYear } from "../market";
+import type { MarketYear, Regime } from "../market";
 import type { Yen } from "../money";
 import type { Insurance, LivingLevel, PlayerState, Stage, YearPlan } from "../player";
 import type { Account, InvestAssetId } from "../portfolio";
@@ -52,6 +52,21 @@ export interface EventContext {
   news: MarketYear | null;
 }
 
+/**
+ * 成功する確率を、その人の状況で上下させる条件。
+ * 「準備と見きわめで結果が変わる」ことを表す（経験を積んでからの独立、過熱した相場を避ける、など）。
+ */
+export interface Odds {
+  /** 職業のレベルが1上がるごとの上乗せ */
+  perLevel?: number;
+  /** 持っているフラグごとの上乗せ */
+  flags?: Readonly<Record<string, number>>;
+  /** 去年の景気（ニュース）ごとの上乗せ */
+  news?: Readonly<Partial<Record<Regime, number>>>;
+  /** 生活費6か月分の蓄え（現金と預金）があるときの上乗せ */
+  buffer?: number;
+}
+
 /** 金額は開始時点の物価で書く。適用時に物価の上昇ぶん自動で増える。 */
 export type Effect =
   | { type: "cash"; amount: Yen }
@@ -89,7 +104,22 @@ export type Effect =
   | { type: "lose"; amount: Yen; scam: boolean }
   | { type: "refinanceToFixed"; rate: number; fee: Yen }
   | { type: "prepayMortgage"; ratioOfCash: number }
-  | { type: "chance"; probability: number; success: readonly Effect[]; failure: readonly Effect[] }
+  | {
+      type: "chance";
+      probability: number;
+      odds?: Odds;
+      success: readonly Effect[];
+      failure: readonly Effect[];
+    }
+  /** 経験値を加える（学び・挑戦）。たまるとレベルアップする。 */
+  | { type: "exp"; amount: number }
+  /** 職業のレベルを直接上下させる（大ヒット・事業の失敗など） */
+  | { type: "level"; delta: number }
+  /**
+   * 職業を変える。level は転職後のレベルの決め方:
+   * keep=今のまま、down=1つ下げる、half=およそ半分、数値=そのレベル。
+   */
+  | { type: "job"; jobId: string; level: "keep" | "down" | "half" | number }
   /** 毎年続くお金の出入りを追加する（同じIDなら置き換え） */
   | { type: "stream"; id: string; label: string; amount: Yen; years: number }
   | { type: "endStream"; id: string }
@@ -103,6 +133,7 @@ export type Effect =
       type: "speculate";
       ratioOfCash: number;
       winProbability: number;
+      odds?: Odds;
       winMultiple: number;
       loseMultiple: number;
     }

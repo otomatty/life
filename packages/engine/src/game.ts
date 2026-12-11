@@ -1,6 +1,8 @@
+import { checkJobChange, setJob } from "./career";
 import { eligibleEvents, findEvent } from "./events/catalog";
 import { applyEffects } from "./events/effects";
 import type { EventContext, SquareKind } from "./events/types";
+import { findJob } from "./jobs";
 import { generateMarketPath, type MarketYear, marketYear } from "./market";
 import {
   addFlag,
@@ -66,6 +68,8 @@ export type GameAction =
   | { type: "land"; playerId: string; square: SquareKind }
   | { type: "choose"; playerId: string; choiceId: string }
   | { type: "trade"; playerId: string; trades: readonly Trade[] }
+  /** 転職する（3年に1回まで。学び直し・開業の費用がかかることがある） */
+  | { type: "changeJob"; playerId: string; jobId: string }
   | { type: "endYear" };
 
 export class GameError extends Error {}
@@ -77,6 +81,11 @@ export function createGame(
   const full: GameConfig = { startAge: 18, endAge: 70, rules: "2026", ...config };
   if (full.endAge <= full.startAge) throw new GameError("終了年齢は開始年齢より後にしてください");
   if (players.length === 0) throw new GameError("プレイヤーが1人以上必要です");
+  for (const o of players) {
+    if (o.jobId !== undefined && !findJob(o.jobId)) {
+      throw new GameError(`職業が見つかりません: ${o.jobId}`);
+    }
+  }
   const years = full.endAge - full.startAge + 1;
   return {
     version: 1,
@@ -166,7 +175,7 @@ export function applyAction(state: GameState, action: GameAction): GameState {
       if (choice.available && !choice.available(p, ctx)) {
         throw new GameError("この選択肢は今は選べません");
       }
-      const result = applyEffects(p, choice.effects, { market, rules, rng });
+      const result = applyEffects(p, choice.effects, { market, news: ctx.news, rules, rng });
       if (event.once) addFlag(p, `event:${event.id}`);
       if (!p.lessons.includes(`${event.id}/${choice.id}`))
         p.lessons.push(`${event.id}/${choice.id}`);
@@ -197,6 +206,15 @@ export function applyAction(state: GameState, action: GameAction): GameState {
           p.stats.taxPaid += r.tax;
         }
       }
+      break;
+    }
+    case "changeJob": {
+      const p = playerOf(game, action.playerId);
+      if (!findJob(action.jobId)) throw new GameError(`職業が見つかりません: ${action.jobId}`);
+      const check = checkJobChange(p, action.jobId, market.priceIndex);
+      if (!check.ok) throw new GameError(check.reason ?? "転職できません");
+      p.cash -= check.cost;
+      setJob(p, action.jobId, check.level);
       break;
     }
     case "endYear": {

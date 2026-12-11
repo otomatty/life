@@ -12,6 +12,10 @@ import { man, type Yen } from "./money";
  * - 老齢基礎年金の満額（令和8年度 年額847,300円）: 福岡市「老齢基礎年金」
  *   https://www.city.fukuoka.lg.jp/hofuku/kokuho/hp/nenkin/03-01.html
  *   （月額70,608円: 日本年金機構「令和8年4月分からの年金額等について」）
+ * - 国民年金保険料（令和8年度 月額17,920円）: 日本年金機構「国民年金保険料」
+ *   https://www.nenkin.go.jp/service/kokunen/hokenryo/hokenryo.html
+ * - 青色申告特別控除（令和8年分は最高65万円。令和9年分から変わる予定）: 国税庁 No.2072
+ *   https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/2072.htm
  */
 export interface Rules {
   readonly fiscalYear: number;
@@ -56,6 +60,12 @@ export interface Rules {
     readonly startAge: number;
     /** 年金にかかる税・保険料の概算（受取額に対する割合） */
     readonly netRatio: number;
+  };
+  readonly selfEmployed: {
+    /** 国民年金保険料（年額。20〜59歳が納める） */
+    readonly nationalPensionAnnual: Yen;
+    /** 青色申告特別控除（e-Taxで申告した場合の最高額） */
+    readonly blueReturnDeduction: Yen;
   };
 }
 
@@ -107,5 +117,9 @@ export const RULES_2026: Rules = {
     earningsRelatedRate: 5.481 / 1000,
     startAge: 65,
     netRatio: 0.9,
+  },
+  selfEmployed: {
+    nationalPensionAnnual: 17_920 * 12,
+    blueReturnDeduction: man(65),
   },
 };

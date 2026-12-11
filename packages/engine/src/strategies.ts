@@ -1,16 +1,20 @@
 import { findEvent } from "./events/catalog";
+import { hasEmergencyFund } from "./events/effects";
+import { estimateEffects } from "./events/evaluate";
 import { type ChoiceTag, type EventChoice, SQUARE_KINDS, type SquareKind } from "./events/types";
 import {
   applyAction,
   availableChoices,
   createGame,
+  currentMarket,
   type GameState,
   lastYearNews,
   type Trade,
 } from "./game";
-import { yen } from "./money";
-import type { Education, PlayerState, YearPlan } from "./player";
-import { ACCOUNTS, INVEST_ASSET_IDS } from "./portfolio";
+import { DEFAULT_JOB_ID, type Education } from "./jobs";
+import { MAN, yen } from "./money";
+import type { PlayerState, YearPlan } from "./player";
+import { ACCOUNTS, INVEST_ASSET_IDS, investedValue } from "./portfolio";
 import { deriveSeed, Rng } from "./rng";
 import { annualExpenses } from "./year";
 
@@ -24,6 +28,14 @@ export interface Strategy {
   preference: readonly ChoiceTag[];
   /** 投資につながる選択肢を避ける */
   avoidInvesting?: boolean;
+  /** 説明（画面用） */
+  description: string;
+  /** 選択肢を自分で見積もって選ぶ（指定がなければ preference の順に選ぶ） */
+  choose?(
+    p: PlayerState,
+    game: GameState,
+    choices: readonly EventChoice[],
+  ): EventChoice | undefined;
   /** 毎年の計画 */
   plan(p: PlayerState): Partial<YearPlan>;
   /** 年末の売買 */
@@ -33,9 +45,14 @@ export interface Strategy {
 const monthlyShare = (p: PlayerState, ratio: number): number =>
   p.career.status === "employed" ? yen((p.career.gross * ratio) / 12) : 0;
 
-/** 生活費の6か月分を預金で持てているか */
-const hasEmergencyFund = (p: PlayerState): boolean =>
-  p.cash + p.portfolio.deposit >= annualExpenses(p, 1) / 2;
+/** 収入でまかなえる生活水準を選ぶ（収入が少ないうちは節約する） */
+function livingFor(p: PlayerState): "frugal" | "standard" {
+  if (p.career.status !== "employed") return "standard";
+  const standard = annualExpenses({ ...p, plan: { ...p.plan, living: "standard" } }, 1);
+  const income =
+    ((p.career.gross + p.family.spouseGross * p.career.wageIndex) * 0.78) / p.career.wageIndex;
+  return income >= standard * 1.08 ? "standard" : "frugal";
+}
 
 function sellAllEquities(p: PlayerState): Trade[] {
   const trades: Trade[] = [];
@@ -53,9 +70,10 @@ export const STRATEGIES: Record<string, Strategy> = {
   steady: {
     id: "steady",
     label: "コツコツ積立",
+    description: "生活防衛資金を作り、全世界株式に毎月積み立てる。勝負はしない。",
     preference: ["prudent", "neutral"],
     plan: (p) => ({
-      living: "standard",
+      living: livingFor(p),
       monthlyInvest: monthlyShare(p, hasEmergencyFund(p) ? 0.12 : 0.08),
       monthlyDeposit: hasEmergencyFund(p) ? 0 : monthlyShare(p, 0.04),
       allocation: { bond: 0, worldIndex: 1, domesticIndex: 0, growthStock: 0 },
@@ -64,19 +82,25 @@ export const STRATEGIES: Record<string, Strategy> = {
   cashOnly: {
     id: "cashOnly",
     label: "預金ひとすじ",
+    description: "投資はせず、定期預金だけで貯める。",
     preference: ["prudent", "neutral"],
     avoidInvesting: true,
-    plan: (p) => ({ living: "standard", monthlyInvest: 0, monthlyDeposit: monthlyShare(p, 0.12) }),
+    plan: (p) => ({
+      living: livingFor(p),
+      monthlyInvest: 0,
+      monthlyDeposit: monthlyShare(p, 0.12),
+    }),
   },
   panic: {
     id: "panic",
     label: "下がると売る",
+    description: "積み立てるが、景気が悪くなると怖くなって売り、良くなると買い直す。",
     preference: ["panic", "prudent", "neutral"],
     plan: (p) =>
       p.flags.includes("panic-out")
-        ? { living: "standard", monthlyInvest: 0 }
+        ? { living: livingFor(p), monthlyInvest: 0 }
         : {
-            living: "standard",
+            living: livingFor(p),
             monthlyInvest: monthlyShare(p, 0.12),
             allocation: { bond: 0, worldIndex: 1, domesticIndex: 0, growthStock: 0 },
           },
@@ -96,15 +120,100 @@ export const STRATEGIES: Record<string, Strategy> = {
       return [];
     },
   },
-  gambler: {
-    id: "gambler",
-    label: "一発逆転",
+  highRisk: {
+    id: "highRisk",
+    label: "ハイリスク・ハイリターン",
+    description:
+      "成長株に集中し、勝負の選択肢は状況を見ずにすべて選ぶ。当たれば大きいが、外れることも多い。",
     preference: ["risky", "prudent", "neutral"],
     plan: (p) => ({
-      living: "standard",
+      living: livingFor(p),
       monthlyInvest: monthlyShare(p, 0.12),
       allocation: { bond: 0, worldIndex: 0, domesticIndex: 0, growthStock: 1 },
     }),
+  },
+  skilled: {
+    id: "skilled",
+    label: "攻めと守りの両立",
+    description:
+      "守り（生活防衛資金・NISA・分散・学び）を固めたうえで、成功の見込みが高いときだけ、失っても困らない額で勝負する。",
+    preference: ["prudent", "neutral", "risky"],
+    plan: (p) => {
+      const safe = hasEmergencyFund(p);
+      const working = p.career.status === "employed";
+      return {
+        living: livingFor(p),
+        // 若いうちほど学びの効果が長く続く
+        study: !working || p.career.level >= 6 ? "none" : p.age < 45 ? "serious" : "light",
+        useNisa: p.age >= 18 && working ? true : p.plan.useNisa,
+        monthlyInvest: monthlyShare(p, safe ? 0.15 : 0.06),
+        monthlyDeposit: safe ? 0 : monthlyShare(p, 0.08),
+        // 中心は分散、一部だけ成長株。年齢とともに値動きの小さい資産を増やす
+        allocation:
+          p.age < 50
+            ? { bond: 0, worldIndex: 0.8, domesticIndex: 0, growthStock: 0.2 }
+            : p.age < 60
+              ? { bond: 0.2, worldIndex: 0.7, domesticIndex: 0, growthStock: 0.1 }
+              : { bond: 0.4, worldIndex: 0.6, domesticIndex: 0, growthStock: 0 },
+      };
+    },
+    choose: (p, game, choices) => {
+      const ctx = {
+        market: currentMarket(game),
+        news: lastYearNews(game),
+        happinessValue: 8 * MAN,
+      };
+      const liquid = Math.max(0, p.cash) + p.portfolio.deposit;
+      // 最悪の場合でも、すぐ使えるお金の3割（か年収の1割）までしか失わない勝負だけを選ぶ
+      const limit = Math.max(liquid * 0.3, p.career.gross * 0.1);
+      const order = ["prudent", "neutral", "risky"] as const;
+      const rank = (c: EventChoice): number => {
+        const i = order.findIndex((t) => c.tags.includes(t));
+        return i < 0 ? order.length : i;
+      };
+      let best: { choice: EventChoice; value: number } | undefined;
+      for (const choice of choices) {
+        if (choice.tags.includes("scam") || choice.tags.includes("panic")) continue;
+        const estimate = estimateEffects(p, choice.effects, ctx);
+        if (-estimate.worst > limit && choice.tags.includes("risky")) continue;
+        const better =
+          !best ||
+          estimate.expected > best.value + MAN ||
+          (Math.abs(estimate.expected - best.value) <= MAN && rank(choice) < rank(best.choice));
+        if (better) best = { choice, value: estimate.expected };
+      }
+      return best?.choice;
+    },
+    trades: (p, game) => {
+      const trades: Trade[] = [];
+      // 1社の株が増えすぎたら、一部を売って分散に戻す（リバランス）
+      const invested = investedValue(p.portfolio);
+      let growth = 0;
+      for (const account of ACCOUNTS) growth += p.portfolio.positions[account].growthStock.value;
+      const target = p.age < 50 ? 0.2 : p.age < 60 ? 0.1 : 0;
+      let freed = 0;
+      if (invested > 0 && growth / invested > target + 0.1) {
+        const excessRatio = (growth - invested * target) / growth;
+        for (const account of ACCOUNTS) {
+          const value = p.portfolio.positions[account].growthStock.value;
+          if (value > 0) {
+            const amount = yen(value * excessRatio);
+            trades.push({ side: "sell", account, asset: "growthStock", amount });
+            freed += amount;
+          }
+        }
+      }
+      // 生活費1年分を超えるお金は寝かせず、分散した投資に回す
+      const reserve = annualExpenses(p, currentMarket(game).priceIndex);
+      const surplus = Math.max(0, p.cash - reserve) + freed * 0.8;
+      if (surplus > 10 * MAN && p.age < 65) {
+        const asset = p.age < 60 ? "worldIndex" : "bond";
+        for (const account of ["tsumitate", "growth", "taxable"] as const) {
+          trades.push({ side: "buy", account, asset, amount: yen(surplus) });
+        }
+      }
+      return trades;
+    },
   },
 };
 
@@ -113,7 +222,13 @@ const INVESTING_EFFECTS = new Set(["invest", "monthlyInvestAtLeast", "buyHome"])
 export function pickChoice(
   strategy: Strategy,
   choices: readonly EventChoice[],
+  p?: PlayerState,
+  game?: GameState,
 ): EventChoice | undefined {
+  if (strategy.choose && p && game) {
+    const chosen = strategy.choose(p, game, choices);
+    if (chosen) return chosen;
+  }
   const usable = strategy.avoidInvesting
     ? choices.filter((c) => !c.effects.some((e) => INVESTING_EFFECTS.has(e.type)))
     : choices;
@@ -139,6 +254,7 @@ export interface AutoPlayer {
   id: string;
   strategy: string;
   education?: Education;
+  jobId?: string;
 }
 
 /** 方針どおりに最後まで自動でプレイする。 */
@@ -148,7 +264,13 @@ export function playGame(seed: number, players: readonly AutoPlayer[], endAge = 
     players.map((a) => ({
       id: a.id,
       name: STRATEGIES[a.strategy]?.label ?? a.id,
-      education: a.education ?? "university",
+      jobId: a.jobId ?? DEFAULT_JOB_ID,
+      // 職業を指定しない比較では、大学卒の会社員にそろえる
+      ...(a.education
+        ? { education: a.education }
+        : a.jobId
+          ? {}
+          : { education: "university" as const }),
     })),
   );
   const board = new Rng(deriveSeed(seed, "board"));
@@ -164,7 +286,10 @@ export function playGame(seed: number, players: readonly AutoPlayer[], endAge = 
       if (game.pending[auto.id]) {
         const pending = game.pending[auto.id];
         const event = pending ? findEvent(pending.eventId) : undefined;
-        const choice = event ? pickChoice(strategy, availableChoices(game, auto.id)) : undefined;
+        const current = game.players.find((p) => p.id === auto.id);
+        const choice = event
+          ? pickChoice(strategy, availableChoices(game, auto.id), current, game)
+          : undefined;
         if (choice)
           game = applyAction(game, { type: "choose", playerId: auto.id, choiceId: choice.id });
       }

@@ -1,8 +1,11 @@
+import { isSalaried } from "../career";
 import { man } from "../money";
 import { hasFlag, type PlayerState, type Stage } from "../player";
 import { investedValue } from "../portfolio";
+import { DAILY_EVENTS } from "./daily";
 import { LIFE_EVENTS } from "./life";
 import type { GameEvent } from "./types";
+import { WORK_EVENTS } from "./work";
 
 /**
  * イベントの一覧。金額は開始時点の物価で書く（適用時に物価ぶん増える）。
@@ -13,6 +16,8 @@ const ALL: readonly Stage[] = ["start", "twenties", "thirties", "middle", "senio
 const WORKING: readonly Stage[] = ["twenties", "thirties", "middle"];
 
 const employed = (p: PlayerState): boolean => p.career.status === "employed";
+/** 会社員・公務員として雇われている（自営業は含まない） */
+const salaried = isSalaried;
 const hasInvestments = (p: PlayerState): boolean => investedValue(p.portfolio) > 0;
 
 export const EVENTS: readonly GameEvent[] = [
@@ -144,7 +149,7 @@ export const EVENTS: readonly GameEvent[] = [
     stages: ["start", "twenties"],
     weight: 4,
     once: true,
-    condition: employed,
+    condition: salaried,
     choices: [
       {
         id: "pay-yourself-first",
@@ -348,7 +353,7 @@ export const EVENTS: readonly GameEvent[] = [
     text: "別の会社から「年収を上げるので来ないか」と声がかかった。",
     stages: ["twenties", "thirties"],
     weight: 3,
-    condition: employed,
+    condition: salaried,
     choices: [
       {
         id: "move",
@@ -356,7 +361,9 @@ export const EVENTS: readonly GameEvent[] = [
         effects: [
           {
             type: "chance",
-            probability: 0.75,
+            probability: 0.6,
+            // 経験を積んでいるほど、良い条件で迎えられやすい
+            odds: { perLevel: 0.07, news: { boom: 0.05, crisis: -0.15 } },
             success: [
               { type: "salary", ratio: 1.15 },
               { type: "happiness", amount: 3 },
@@ -368,7 +375,7 @@ export const EVENTS: readonly GameEvent[] = [
           },
         ],
         lesson:
-          "収入を増やすことは、節約や投資と並ぶ大きな手段。ただし職場が合うかどうかは入ってみないとわからない面もある。",
+          "収入を増やすことは、節約や投資と並ぶ大きな手段。経験や実績があるほど良い条件で移りやすい。職場が合うかどうかは入ってみないとわからない面もある。",
         tags: ["risky"],
       },
       {
@@ -376,9 +383,10 @@ export const EVENTS: readonly GameEvent[] = [
         label: "今の会社で資格を取って昇給を目指す",
         effects: [
           { type: "cash", amount: -man(10) },
-          { type: "salary", ratio: 1.05 },
+          { type: "exp", amount: 20 },
         ],
-        lesson: "学びにお金を使う「自己投資」は、将来の収入を増やす投資の1つ。",
+        lesson:
+          "学びにお金を使う「自己投資」は、将来の収入を増やす投資の1つ。経験値がたまり、レベルアップが早くなる。",
         tags: ["prudent"],
       },
       {
@@ -431,7 +439,7 @@ export const EVENTS: readonly GameEvent[] = [
     text: "会社の業績がよく、ボーナスが多めに出た。",
     stages: WORKING,
     weight: 4,
-    condition: employed,
+    condition: salaried,
     choices: [
       {
         id: "invest",
@@ -854,7 +862,7 @@ export const EVENTS: readonly GameEvent[] = [
     stages: ["thirties", "middle"],
     weight: 3,
     once: true,
-    condition: employed,
+    condition: salaried,
     choices: [
       {
         id: "accept",
@@ -887,7 +895,7 @@ export const EVENTS: readonly GameEvent[] = [
     weight: 4,
     once: true,
     condition: (p, ctx) =>
-      employed(p) && (ctx.news?.regime === "recession" || ctx.news?.regime === "crisis"),
+      salaried(p) && (ctx.news?.regime === "recession" || ctx.news?.regime === "crisis"),
     choices: [
       {
         id: "apply",
@@ -968,7 +976,7 @@ export const EVENTS: readonly GameEvent[] = [
     stages: ["senior"],
     weight: 6,
     once: true,
-    condition: employed,
+    condition: salaried,
     choices: [
       {
         id: "rehire",
@@ -1347,7 +1355,7 @@ export const GENERAL_EVENTS: readonly GameEvent[] = [
         label: "勉強を始める",
         effects: [
           { type: "cash", amount: -man(5) },
-          { type: "salary", ratio: 1.02 },
+          { type: "exp", amount: 10 },
           { type: "happiness", amount: -1 },
         ],
         lesson: "知識や技能は、だれにも奪われない資産。収入を増やす力になる。",
@@ -1458,7 +1466,13 @@ export const GENERAL_EVENTS: readonly GameEvent[] = [
   },
 ];
 
-export const ALL_EVENTS: readonly GameEvent[] = [...EVENTS, ...LIFE_EVENTS, ...GENERAL_EVENTS];
+export const ALL_EVENTS: readonly GameEvent[] = [
+  ...EVENTS,
+  ...LIFE_EVENTS,
+  ...WORK_EVENTS,
+  ...DAILY_EVENTS,
+  ...GENERAL_EVENTS,
+];
 
 export function findEvent(id: string): GameEvent | undefined {
   return ALL_EVENTS.find((e) => e.id === id);

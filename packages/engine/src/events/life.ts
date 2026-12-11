@@ -1,3 +1,4 @@
+import { isSalaried } from "../career";
 import { man } from "../money";
 import { hasFlag, type PlayerState, type Stage } from "../player";
 import type { GameEvent } from "./types";
@@ -12,9 +13,13 @@ const YOUNG: readonly Stage[] = ["start", "twenties", "thirties"];
 const WORKING: readonly Stage[] = ["twenties", "thirties", "middle"];
 
 const employed = (p: PlayerState): boolean => p.career.status === "employed";
+/** 会社員・公務員として雇われている（自営業は含まない） */
+const salaried = isSalaried;
 const student = (p: PlayerState): boolean => p.career.status === "student";
 const hasChildAged = (p: PlayerState, min: number, max: number): boolean =>
   p.family.childAges.some((a) => a >= min && a <= max);
+/** ブームの後は高値づかみになりやすく、冷え込んだ後は割安なことが多い */
+const CRYPTO_ODDS = { news: { boom: -0.08, recession: 0.06, crisis: 0.1 } } as const;
 const holds = (p: PlayerState, asset: "growthStock"): boolean =>
   p.portfolio.positions.growth[asset].value + p.portfolio.positions.taxable[asset].value > 0;
 
@@ -79,7 +84,8 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
         label: "1年間留学する（200万円）",
         effects: [
           { type: "cash", amount: -man(200) },
-          { type: "salary", ratio: 1.08 },
+          { type: "salary", ratio: 1.06 },
+          { type: "flag", flag: "global" },
           { type: "happiness", amount: 5 },
         ],
         lesson:
@@ -400,13 +406,14 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
           {
             type: "speculate",
             ratioOfCash: 0.6,
-            winProbability: 0.27,
+            winProbability: 0.26,
+            odds: CRYPTO_ODDS,
             winMultiple: 3.2,
             loseMultiple: 0.2,
           },
         ],
         lesson:
-          "暗号資産は値動きがとても大きく、裏付けとなる資産がないものも多い。取引するなら、金融庁・財務局に登録された交換業者を使い、なくなっても困らない額にする。",
+          "暗号資産は値動きがとても大きく、裏付けとなる資産がないものも多い。ブームで話題になった後は、高値づかみになりやすい。取引するなら、金融庁・財務局に登録された交換業者を使い、なくなっても困らない額にする。",
         tags: ["risky"],
       },
       {
@@ -416,7 +423,8 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
           {
             type: "speculate",
             ratioOfCash: 0.05,
-            winProbability: 0.27,
+            winProbability: 0.26,
+            odds: CRYPTO_ODDS,
             winMultiple: 3.2,
             loseMultiple: 0.2,
           },
@@ -424,6 +432,23 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
         lesson:
           "仕組みを知るために少額で試すのは一つの方法。生活費や生活防衛資金には手をつけない。",
         tags: ["neutral"],
+      },
+      {
+        id: "middle",
+        label: "余裕資金として貯金の2割を入れる",
+        effects: [
+          {
+            type: "speculate",
+            ratioOfCash: 0.2,
+            winProbability: 0.26,
+            odds: CRYPTO_ODDS,
+            winMultiple: 3.2,
+            loseMultiple: 0.2,
+          },
+        ],
+        lesson:
+          "値動きの大きいものは、全体の一部にとどめると、外れても立て直せる。みんなが熱狂している時は高値づかみになりやすく、冷え込んでいる時の方が割安なことが多い。",
+        tags: ["risky"],
       },
       {
         id: "pass",
@@ -480,7 +505,7 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
     text: "会社から遠くの支店への転勤を言い渡された。",
     stages: WORKING,
     weight: 3,
-    condition: employed,
+    condition: salaried,
     choices: [
       {
         id: "move",
@@ -541,7 +566,7 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
     stages: ["twenties", "thirties"],
     weight: 2,
     once: true,
-    condition: employed,
+    condition: salaried,
     choices: [
       {
         id: "go",
@@ -573,7 +598,7 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
     stages: WORKING,
     weight: 2,
     once: true,
-    condition: employed,
+    condition: salaried,
     choices: [
       {
         id: "go",
@@ -581,19 +606,22 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
         effects: [
           {
             type: "chance",
-            probability: 0.5,
+            probability: 0.3,
+            // 実力（レベル）と、副業で試した経験、蓄えがあるほど軌道に乗りやすい
+            odds: { perLevel: 0.1, flags: { "side-work": 0.15 }, buffer: 0.1 },
             success: [
-              { type: "salary", ratio: 1.45 },
+              { type: "job", jobId: "freelancer", level: "keep" },
+              { type: "salary", ratio: 1.1 },
               { type: "happiness", amount: 5 },
             ],
             failure: [
-              { type: "salary", ratio: 0.7 },
+              { type: "job", jobId: "freelancer", level: "half" },
               { type: "happiness", amount: -3 },
             ],
           },
         ],
         lesson:
-          "会社員をやめると、健康保険は国民健康保険に、年金は国民年金に切り替わり、厚生年金がなくなる。収入の波に備えて、生活費の1年分ほどの蓄えがあると安心。",
+          "会社員をやめると、健康保険は国民健康保険に、年金は国民年金に切り替わり、厚生年金がなくなる。実績と蓄えを作ってから独立すると、軌道に乗りやすい。",
         tags: ["risky"],
       },
       {
@@ -601,6 +629,8 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
         label: "会社に残り、副業として受ける",
         effects: [
           { type: "stream", id: "side-work", label: "副業の収入", amount: man(30), years: 4 },
+          { type: "flag", flag: "side-work" },
+          { type: "exp", amount: 10 },
           { type: "happiness", amount: -1 },
         ],
         lesson: "本業を続けながら小さく試すと、失敗しても生活が守られる。",
@@ -618,7 +648,7 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
     stages: ["twenties", "thirties"],
     weight: 3,
     once: true,
-    condition: employed,
+    condition: salaried,
     choices: [
       {
         id: "all-in",
@@ -627,20 +657,22 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
           { type: "cash", amount: -man(300) },
           {
             type: "chance",
-            probability: 0.15,
+            probability: 0.08,
+            // 仕事の経験（レベル）と蓄えがあるほど成功しやすい。不景気の起業は厳しい
+            odds: { perLevel: 0.06, buffer: 0.05, news: { boom: 0.03, crisis: -0.05 } },
             success: [
-              { type: "cash", amount: man(6000) },
-              { type: "salary", ratio: 1.3 },
+              { type: "job", jobId: "founder", level: 4 },
+              { type: "cash", amount: man(1500) },
               { type: "happiness", amount: 10 },
             ],
             failure: [
-              { type: "salary", ratio: 0.85 },
+              { type: "salary", ratio: 0.88 },
               { type: "happiness", amount: -4 },
             ],
           },
         ],
         lesson:
-          "新しく始めた会社の多くは、大きく成功する前に終わる。成功すれば何十倍にもなるが、出資したお金は戻らないことも多い。失っても生活できる額かで決める。",
+          "新しく始めた会社の多くは、大きく成功する前に終わる。成功すれば収入は桁違いになるが、出資したお金は戻らないことも多い。経験と蓄えを積んでからの挑戦ほど成功しやすい。",
         tags: ["risky"],
       },
       {
@@ -650,7 +682,8 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
           { type: "cash", amount: -man(50) },
           {
             type: "chance",
-            probability: 0.15,
+            probability: 0.12,
+            odds: { news: { boom: 0.03, crisis: -0.05 } },
             success: [
               { type: "cash", amount: man(800) },
               { type: "happiness", amount: 5 },
@@ -680,7 +713,7 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
     stages: WORKING,
     weight: 2,
     once: true,
-    condition: employed,
+    condition: salaried,
     choices: [
       {
         id: "join",
@@ -721,7 +754,7 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
     weight: 3,
     once: true,
     condition: (p, ctx) =>
-      employed(p) && (ctx.news?.regime === "recession" || ctx.news?.regime === "crisis"),
+      salaried(p) && (ctx.news?.regime === "recession" || ctx.news?.regime === "crisis"),
     choices: [
       {
         id: "search",
@@ -756,7 +789,7 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
     text: "会社の業績が悪く、ボーナスが大きく減ってしまった。",
     stages: WORKING,
     weight: 3,
-    condition: (p, ctx) => employed(p) && ctx.news?.regime !== "boom",
+    condition: (p, ctx) => salaried(p) && ctx.news?.regime !== "boom",
     choices: [
       {
         id: "review",
@@ -1174,7 +1207,7 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
     text: "体調を崩し、半年ほど仕事を休むことになった。",
     stages: WORKING,
     weight: 2,
-    condition: employed,
+    condition: salaried,
     choices: [
       {
         id: "rest",
@@ -1655,7 +1688,8 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
           { type: "cash", amount: -man(500) },
           {
             type: "chance",
-            probability: 0.4,
+            probability: 0.3,
+            odds: { buffer: 0.15, flags: { "pension-checked": 0.05 } },
             success: [
               { type: "stream", id: "cafe", label: "お店の利益", amount: man(80), years: 10 },
               { type: "happiness", amount: 8 },

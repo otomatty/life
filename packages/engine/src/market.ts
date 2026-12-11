@@ -90,19 +90,19 @@ const RETURNS: Record<Regime, Record<Exclude<AssetId, "deposit">, ReturnModel>> 
     bond: { mean: 0.005, vol: 0.03 },
     worldIndex: { mean: 0.19, vol: 0.1 },
     domesticIndex: { mean: 0.19, vol: 0.12 },
-    growthStock: { mean: 0.36, vol: 0.42 },
+    growthStock: { mean: 0.3, vol: 0.3 },
   },
   normal: {
     bond: { mean: 0.015, vol: 0.03 },
     worldIndex: { mean: 0.08, vol: 0.11 },
     domesticIndex: { mean: 0.065, vol: 0.13 },
-    growthStock: { mean: 0.07, vol: 0.4 },
+    growthStock: { mean: 0.075, vol: 0.3 },
   },
   recession: {
     bond: { mean: 0.03, vol: 0.03 },
     worldIndex: { mean: -0.06, vol: 0.12 },
     domesticIndex: { mean: -0.08, vol: 0.13 },
-    growthStock: { mean: -0.2, vol: 0.38 },
+    growthStock: { mean: -0.19, vol: 0.3 },
   },
   crisis: {
     bond: { mean: 0.04, vol: 0.04 },

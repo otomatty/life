@@ -1,3 +1,4 @@
+import { COSTS } from "./costs";
 import { type Yen, yen } from "./money";
 import type { Rules } from "./rules";
 
@@ -59,6 +60,35 @@ export function takeHomePay(gross: Yen, age: number, rules: Rules): TakeHomeBrea
     incomeTax,
     residentTax,
     takeHome: gross - socialInsurance - incomeTax - residentTax,
+  };
+}
+
+/**
+ * 自営業・フリーランスの手取りを概算する。income は経費を引いたあとの所得。
+ * 国民年金（定額）と国民健康保険（概算）を払い、青色申告特別控除を受ける前提。
+ */
+export function takeHomeSelfEmployed(income: Yen, age: number, rules: Rules): TakeHomeBreakdown {
+  if (income <= 0) {
+    return { gross: 0, socialInsurance: 0, incomeTax: 0, residentTax: 0, takeHome: 0 };
+  }
+  const { rate, cap, min } = COSTS.nationalHealth;
+  const health = Math.min(cap, Math.max(min, yen(income * rate)));
+  const pension = age >= 20 && age < 60 ? rules.selfEmployed.nationalPensionAnnual : 0;
+  const socialInsurance = Math.min(income, health + pension);
+  const businessIncome = Math.max(0, income - rules.selfEmployed.blueReturnDeduction);
+  const incomeTax = incomeTaxOn(
+    businessIncome - socialInsurance - rules.incomeTax.basicDeduction,
+    rules,
+  );
+  const residentBase = businessIncome - socialInsurance - rules.residentTax.basicDeduction;
+  const residentTax =
+    residentBase > 0 ? yen(residentBase * rules.residentTax.rate) + rules.residentTax.perCapita : 0;
+  return {
+    gross: income,
+    socialInsurance,
+    incomeTax,
+    residentTax,
+    takeHome: income - socialInsurance - incomeTax - residentTax,
   };
 }
 

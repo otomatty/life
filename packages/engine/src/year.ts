@@ -1,4 +1,14 @@
-import { baseRaise, COSTS, LIVING_HAPPINESS } from "./costs";
+import {
+  gainExp,
+  jobOf,
+  recomputeGross,
+  setJob,
+  severancePay,
+  shiftLevel,
+  yearlyExp,
+} from "./career";
+import { COSTS, LIVING_HAPPINESS, STUDY_PLAN } from "./costs";
+import { jobById, levelOf } from "./jobs";
 import type { Loan } from "./loan";
 import { payLoanYear } from "./loan";
 import { type MarketYear, REGIME_LABEL, type Regime } from "./market";
@@ -16,7 +26,7 @@ import {
 } from "./portfolio";
 import type { Rng } from "./rng";
 import type { Rules } from "./rules";
-import { basicPension, earningsRelatedPension, takeHomePay } from "./tax";
+import { basicPension, earningsRelatedPension, takeHomePay, takeHomeSelfEmployed } from "./tax";
 
 const UNEMPLOYMENT_CHANCE: Record<Regime, number> = {
   boom: 0.005,
@@ -25,11 +35,20 @@ const UNEMPLOYMENT_CHANCE: Record<Regime, number> = {
   crisis: 0.07,
 };
 
+/** 景気による賃金の水準の変化（物価の上昇に加わる分） */
 const REGIME_RAISE: Record<Regime, number> = {
-  boom: 0.01,
+  boom: 0.006,
+  normal: 0.002,
+  recession: -0.006,
+  crisis: -0.012,
+};
+
+/** 景気によるその年の収入の増減（職業ごとの「景気の影響の受けやすさ」を掛ける） */
+const REGIME_INCOME: Record<Regime, number> = {
+  boom: 0.08,
   normal: 0,
-  recession: -0.01,
-  crisis: -0.02,
+  recession: -0.08,
+  crisis: -0.2,
 };
 
 export interface YearContext {
@@ -43,7 +62,7 @@ export interface YearContext {
 export function annualExpenses(p: PlayerState, priceIndex: number): Yen {
   let real = 0;
   if (p.career.status === "student") {
-    real += COSTS.studentLiving + COSTS.tuition[p.career.education];
+    real += COSTS.studentLiving + (jobOf(p).tuitionPerYear ?? COSTS.tuition[p.career.education]);
   } else {
     real += COSTS.living[p.plan.living] * (p.family.married ? COSTS.marriedMultiplier : 1);
   }
@@ -54,6 +73,7 @@ export function annualExpenses(p: PlayerState, priceIndex: number): Yen {
     real += COSTS.parentsContribution;
   }
   if (p.housing.kind === "rent") real += p.housing.rent;
+  if (p.career.status === "employed") real += STUDY_PLAN[p.plan.study].cost;
   const { premiums } = COSTS;
   if (p.insurance.medical) real += premiums.medical;
   if (p.insurance.life) real += premiums.life;
@@ -103,6 +123,24 @@ export function coverShortfall(p: PlayerState, rules: Rules, notes: string[]): Y
       p.stats.forcedSales += 1;
       notes.push("お金が足りず、投資を売って生活費に充てた");
     }
+  }
+  if (p.cash < 0 && p.career.status === "student") {
+    // 在学中の不足は、貸与型の奨学金でまかなう（卒業後に返す）
+    const shortfall = -p.cash;
+    const existing = p.loans.find((l) => l.kind === "scholarship");
+    if (existing) existing.balance += shortfall;
+    else {
+      addLoan(p, {
+        kind: "scholarship",
+        balance: shortfall,
+        rateType: "fixed",
+        rate: COSTS.studentLoan.rate,
+        yearsLeft: COSTS.studentLoan.years,
+        graceUntilAge: p.career.graduateAge,
+      });
+    }
+    p.cash = 0;
+    notes.push("学費と生活費が足りない分を、奨学金（貸与型）で借りた");
   }
   if (p.cash < 0) {
     const shortfall = -p.cash;
@@ -186,31 +224,62 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
   // 1. 進路と仕事
   if (p.career.status === "student" && p.age >= p.career.graduateAge) {
     p.career.status = "employed";
-    p.career.gross = yen(p.career.gross * priceIndex);
-    notes.push("卒業して働き始めた");
+    p.career.jobChangedAt = p.age;
+    recomputeGross(p);
+    notes.push(`卒業して「${jobOf(p).name}」として働き始めた`);
   }
+  // 年齢で続けられない職業（スポーツ選手など）は、次の仕事に移る
+  const exit = jobOf(p).exit;
+  if (p.career.status === "employed" && exit && p.age >= exit.age) {
+    const before = jobOf(p).name;
+    setJob(p, exit.to, Math.max(2, Math.ceil(p.career.level / 2)));
+    notes.push(`${before}を引退し、「${jobById(exit.to).name}」として第二の人生を歩み始めた`);
+  }
+  const job = jobOf(p);
   let income = 0;
   let taxes = 0;
+  let grossThisYear = 0;
   if (p.career.status === "student") {
     income += yen((COSTS.parentSupport + COSTS.partTime) * priceIndex);
   } else if (p.career.status === "employed") {
     if (p.age >= p.career.retireAge) {
-      const years = p.career.employeeMonths / 12;
-      const severance = yen(years * p.career.gross * COSTS.severanceRate);
+      const severance = severancePay(p);
       p.career.status = "retired";
       income += severance;
       notes.push("定年で退職し、退職金を受け取った");
     } else {
-      let gross = p.career.gross;
-      if (rng.chance(UNEMPLOYMENT_CHANCE[market.regime])) {
-        gross = yen(gross * 0.5);
-        notes.push("会社の業績悪化で一時的に職を失い、収入が半分になった");
+      // その年の収入 = 額面年収 × 景気の影響 × 職業ごとのブレ
+      let factor = 1 + job.cyclicality * REGIME_INCOME[market.regime];
+      if (job.volatility > 0) {
+        factor *= Math.exp(job.volatility * rng.normal() - (job.volatility * job.volatility) / 2);
+        if (factor >= 1.3) notes.push("今年は仕事が絶好調で、収入が大きく増えた");
+        else if (factor <= 0.75) notes.push("今年は仕事が少なく、収入が大きく減った");
       }
-      const pay = takeHomePay(gross, p.age, rules);
-      income += pay.takeHome;
-      taxes += pay.incomeTax + pay.residentTax + pay.socialInsurance;
-      p.career.employeeMonths += 12;
-      p.career.earningsTotal += gross;
+      let gross = yen(p.career.gross * factor);
+      if (job.layoffRisk > 0 && rng.chance(UNEMPLOYMENT_CHANCE[market.regime] * job.layoffRisk)) {
+        gross = yen(gross * 0.5);
+        notes.push("勤め先の業績悪化で一時的に職を失い、収入が半分になった");
+      }
+      grossThisYear = gross;
+      if (job.kind === "selfEmployed") {
+        const pay = takeHomeSelfEmployed(gross, p.age, rules);
+        income += pay.takeHome;
+        taxes += pay.incomeTax + pay.residentTax + pay.socialInsurance;
+      } else {
+        const pay = takeHomePay(gross, p.age, rules);
+        income += pay.takeHome;
+        taxes += pay.incomeTax + pay.residentTax + pay.socialInsurance;
+        p.career.employeeMonths += 12;
+        p.career.earningsTotal += gross;
+      }
+      // 経験値がたまり、レベルアップに挑戦する
+      gainExp(p, yearlyExp(p), rng, notes);
+      if (job.slump > 0 && p.career.level >= 3 && rng.chance(job.slump)) {
+        shiftLevel(p, -1);
+        notes.push(
+          `人気や業績が落ち込み、「${levelOf(job, p.career.level).title}」に戻ってしまった`,
+        );
+      }
     }
   }
   if (p.age >= rules.pension.startAge) {
@@ -303,6 +372,9 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
 
   // 7. 幸福度
   let happiness = p.happiness + LIVING_HAPPINESS[p.plan.living];
+  if (p.career.status === "employed") {
+    happiness += jobOf(p).happiness + STUDY_PLAN[p.plan.study].happiness;
+  }
   if (p.loans.some((l) => l.kind === "revolving")) happiness -= 3;
   if (restructured) happiness -= 15;
   const monthly = expenses / 12;
@@ -313,13 +385,9 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
   p.happiness = clamp(Math.round(happiness), 0, 100);
 
   // 8. 来年に向けて（昇給・加齢）
-  if (p.career.status === "employed") {
-    const raise = Math.max(
-      -0.03,
-      baseRaise(p.age) + REGIME_RAISE[market.regime] + market.inflation * 0.5,
-    );
-    p.career.gross = yen(p.career.gross * (1 + raise));
-  }
+  // 賃金の水準は物価と景気で変わる。昇給の中心はレベルアップ。
+  p.career.wageIndex *= 1 + Math.max(-0.03, market.inflation + REGIME_RAISE[market.regime]);
+  if (p.career.status !== "retired") recomputeGross(p);
   const report: YearReport = {
     yearIndex,
     age: p.age,
@@ -337,6 +405,9 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
     realNetWorth: yen(netWorth(p) / priceIndex),
     livingCost: expenses,
     happiness: p.happiness,
+    jobId: p.career.jobId,
+    jobLevel: p.career.level,
+    gross: grossThisYear,
     notes,
   };
   p.history.push(report);

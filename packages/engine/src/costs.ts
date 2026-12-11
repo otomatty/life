@@ -1,5 +1,6 @@
+import type { Education } from "./jobs";
 import { man, type Yen } from "./money";
-import type { Education, LivingLevel } from "./player";
+import type { LivingLevel, StudyLevel } from "./player";
 
 /**
  * 生活費・教育費などのゲーム用の目安（開始時点の物価）。
@@ -7,7 +8,7 @@ import type { Education, LivingLevel } from "./player";
  */
 export const COSTS = {
   /** 1人暮らしの年間生活費（住居費を除く） */
-  living: { frugal: man(130), standard: man(170), comfortable: man(240) } satisfies Record<
+  living: { frugal: man(110), standard: man(170), comfortable: man(240) } satisfies Record<
     LivingLevel,
     Yen
   >,
@@ -40,7 +41,7 @@ export const COSTS = {
   /** 実家に入れるお金（就職後・年額） */
   parentsContribution: man(36),
   /** 1人暮らしを始めたときの家賃（年額） */
-  rentSingle: man(84),
+  rentSingle: man(72),
   rentFamily: man(130),
   /** 持ち家の固定資産税・修繕の積立（住宅価格に対する年率） */
   homeUpkeepRate: 0.012,
@@ -55,22 +56,32 @@ export const COSTS = {
     earthquake: man(2),
   },
   /** 退職金（勤続年数×退職前の年収×この率） */
-  severanceRate: 0.075,
+  severanceRate: { employee: 0.075, public: 0.09 },
+  /** 自営業は定年がない（ゲームの終わりまで働ける） */
+  selfEmployedRetireAge: 100,
+  /** 学歴が足りない職業に転職するときの、学び直しの費用 */
+  reskillCost: man(150),
+  /**
+   * 自営業の国民健康保険料の概算（所得に対する率と上限）。
+   * 実際は自治体や世帯で大きく違うので、ゲーム用の目安。
+   */
+  nationalHealth: { rate: 0.1, cap: man(100), min: man(6) },
+  /** 在学中に学費が足りない分を借りる奨学金（貸与型）の金利と返済年数 */
+  studentLoan: { rate: 0.01, years: 20 },
   /** リボ払いの手数料（実質年率） */
   revolvingRate: 0.15,
 } as const;
 
 /** 生活水準ごとの幸福度の変化（1年あたり） */
 export const LIVING_HAPPINESS: Record<LivingLevel, number> = {
-  frugal: -2,
+  frugal: -1,
   standard: 0,
-  comfortable: 2,
+  comfortable: 1,
 };
 
-/** 年齢ごとの昇給率の目安 */
-export function baseRaise(age: number): number {
-  if (age < 30) return 0.035;
-  if (age < 40) return 0.025;
-  if (age < 50) return 0.015;
-  return 0;
-}
+/** 学びへの投資（毎年の計画で選ぶ）。お金と時間を使うが、経験値が早くたまる。 */
+export const STUDY_PLAN: Record<StudyLevel, { cost: Yen; exp: number; happiness: number }> = {
+  none: { cost: 0, exp: 0, happiness: 0 },
+  light: { cost: man(12), exp: 3, happiness: 0 },
+  serious: { cost: man(36), exp: 6, happiness: -1 },
+};
