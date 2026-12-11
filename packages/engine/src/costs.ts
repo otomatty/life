@@ -7,11 +7,29 @@ import type { LivingLevel, StudyLevel } from "./player";
  * 実際の平均額ではなく、遊びやすさと学びやすさで決めた値。毎年の物価上昇で自動的に増える。
  */
 export const COSTS = {
-  /** 1人暮らしの年間生活費（住居費を除く） */
+  /**
+   * 1人暮らしの年間生活費（住居費を除く）の最低ライン。
+   * 収入が増えると、下の lifestyle の割合で生活費も増えていく。
+   */
   living: { frugal: man(110), standard: man(170), comfortable: man(240) } satisfies Record<
     LivingLevel,
     Yen
   >,
+  /**
+   * 収入に合わせて上がる生活水準。
+   * 生活費（住居費・教育費などを除く）は「世帯の手取りに対する割合」で決まり、
+   * 上げるのは早く、下げるのはゆっくり（一度上げた暮らしは下げにくい）。
+   */
+  lifestyle: {
+    /** 世帯の手取り（開始時点の物価）のうち、暮らしに使う割合 */
+    share: { frugal: 0.42, standard: 0.55, comfortable: 0.7 } satisfies Record<LivingLevel, number>,
+    /** 手取りがこの額を超えた分は、使う割合が半分になる（高収入ほど使い切れない） */
+    highIncome: man(1200),
+    highIncomeFactor: 0.5,
+    /** 目標との差を1年でどれだけ詰めるか（上げる時・下げる時） */
+    up: 0.5,
+    down: 0.2,
+  },
   /** 学生（実家暮らし）の年間生活費 */
   studentLiving: man(60),
   /** 結婚後の生活費の倍率 */

@@ -256,6 +256,43 @@ export const DAILY_EVENTS: readonly GameEvent[] = [
       ),
     ],
   },
+  {
+    id: "raise-lifestyle",
+    square: "bonus",
+    topic: "household",
+    title: "給料が上がった",
+    scene: "raise-lifestyle",
+    text: "昇給して、毎月の手取りが増えた。広い部屋、新しい服、外食…使い道はいくらでも思いつく。",
+    stages: ADULT,
+    weight: 3,
+    condition: (p) => working(p) && p.career.level >= 2,
+    choices: [
+      c(
+        "keep",
+        "暮らしは変えず、増えた分を先に積立へ回す",
+        "prudent",
+        [
+          { type: "plan", plan: { living: "frugal" } },
+          { type: "monthlyInvestAtLeast", amount: man(3) },
+        ],
+        "収入が増えると、気づかないうちに支出も増えていく。生活水準は上げるのは簡単で、下げるのはむずかしい。増えた分の使い道を先に決めておくと、貯まる速さが大きく変わる。",
+      ),
+      c(
+        "half",
+        "半分は暮らしに、半分は将来に",
+        "neutral",
+        [{ type: "plan", plan: { living: "standard" } }, happy(1)],
+        "今を楽しむことと将来に備えることの、どちらも大切。割合を自分で決めていることが大事。",
+      ),
+      c(
+        "upgrade",
+        "がんばった分、暮らしをぐっと良くする",
+        "risky",
+        [{ type: "plan", plan: { living: "comfortable" } }, happy(3)],
+        "暮らしが良くなる喜びは大きい。ただ、高い生活費に慣れると、収入が減った時や老後に、必要なお金も大きくなる。",
+      ),
+    ],
+  },
   // ───────── 住まい ─────────
   {
     id: "rent-renewal",

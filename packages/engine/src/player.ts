@@ -38,9 +38,9 @@ export const EDUCATION_LABEL: Record<Education, string> = {
 
 export type LivingLevel = "frugal" | "standard" | "comfortable";
 export const LIVING_LABEL: Record<LivingLevel, string> = {
-  frugal: "節約",
-  standard: "ふつう",
-  comfortable: "ゆとり",
+  frugal: "節約（収入が増えても、暮らしはあまり大きくしない）",
+  standard: "ふつう（収入に合わせて、暮らしも良くしていく）",
+  comfortable: "ゆとり（収入の多くを、今の暮らしに使う）",
 };
 
 /** 学びへの投資（資格の勉強・講座など） */
@@ -158,6 +158,8 @@ export interface YearReport {
   /** 開始時点の物価に直した純資産 */
   realNetWorth: Yen;
   livingCost: Yen;
+  /** その年の生活水準（住居費・教育費などを除く生活費。開始時点の物価） */
+  lifestyle: Yen;
   happiness: number;
   /** その年の職業・レベル・額面年収（年収はその年のブレを含む） */
   jobId: string;
@@ -178,6 +180,11 @@ export interface PlayerState {
   family: Family;
   housing: Housing;
   insurance: Insurance;
+  /**
+   * 今の生活水準（年間の生活費。開始時点の物価）。収入に合わせて上がり、下げるのはゆっくり。
+   * 0 のときは最低ラインの生活費を使う。
+   */
+  lifestyle: Yen;
   streams: Stream[];
   /** 0〜100 */
   happiness: number;
@@ -249,6 +256,7 @@ export function createPlayer(options: CreatePlayerOptions): PlayerState {
       liability: false,
       earthquake: false,
     },
+    lifestyle: 0,
     streams: [],
     happiness: 50,
     plan: defaultPlan(),

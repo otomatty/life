@@ -58,13 +58,46 @@ export interface YearContext {
   rng: Rng;
 }
 
+/** 生活費の最低ライン（開始時点の物価）。計画の生活水準と、結婚しているかで決まる。 */
+export function livingFloor(p: PlayerState): Yen {
+  return yen(COSTS.living[p.plan.living] * (p.family.married ? COSTS.marriedMultiplier : 1));
+}
+
+/** 今の生活費（住居費・教育費などを除く。開始時点の物価） */
+export function livingSpend(p: PlayerState): Yen {
+  return Math.max(livingFloor(p), p.lifestyle);
+}
+
+/** その手取り（開始時点の物価）なら、暮らしにいくら使うようになるか */
+export function lifestyleTarget(p: PlayerState, realIncome: Yen): Yen {
+  const { share, highIncome, highIncomeFactor } = COSTS.lifestyle;
+  const rate = share[p.plan.living];
+  const spend =
+    rate * Math.min(realIncome, highIncome) +
+    rate * highIncomeFactor * Math.max(0, realIncome - highIncome);
+  return Math.max(livingFloor(p), yen(spend));
+}
+
+/**
+ * 生活水準を、今年の収入に合わせて動かす。上げるのは早く、下げるのはゆっくり。
+ * 収入が減って大きく切り詰めた年は true を返す。
+ */
+export function adjustLifestyle(p: PlayerState, realIncome: Yen): boolean {
+  const current = livingSpend(p);
+  const target = lifestyleTarget(p, realIncome);
+  const speed = target > current ? COSTS.lifestyle.up : COSTS.lifestyle.down;
+  p.lifestyle = yen(current + (target - current) * speed);
+  // 自分で「節約」を選んで下げた場合は、切り詰めたとは数えない
+  return p.plan.living !== "frugal" && p.lifestyle < current * 0.95;
+}
+
 /** 年間の生活費・住居費・教育費・保険料（名目）。物価の上昇を反映する。 */
 export function annualExpenses(p: PlayerState, priceIndex: number): Yen {
   let real = 0;
   if (p.career.status === "student") {
     real += COSTS.studentLiving + (jobOf(p).tuitionPerYear ?? COSTS.tuition[p.career.education]);
   } else {
-    real += COSTS.living[p.plan.living] * (p.family.married ? COSTS.marriedMultiplier : 1);
+    real += livingSpend(p);
   }
   for (const age of p.family.childAges) {
     if (age < COSTS.childIndependentAge) real += COSTS.childBase + COSTS.education(age);
@@ -239,6 +272,8 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
   let income = 0;
   let taxes = 0;
   let grossThisYear = 0;
+  /** 退職金などの一時金（生活水準を決める収入には入れない） */
+  let oneOff = 0;
   if (p.career.status === "student") {
     income += yen((COSTS.parentSupport + COSTS.partTime) * priceIndex);
   } else if (p.career.status === "employed") {
@@ -246,6 +281,7 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
       const severance = severancePay(p);
       p.career.status = "retired";
       income += severance;
+      oneOff += severance;
       notes.push("定年で退職し、退職金を受け取った");
     } else {
       // その年の収入 = 額面年収 × 景気の影響 × 職業ごとのブレ
@@ -326,7 +362,13 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
     notes.push("家族が増えて広い部屋に引っ越した");
   }
 
-  // 3. 支出と返済
+  // 3. 支出と返済。生活水準は、今年の収入（退職金などの一時金を除く）に合わせて動く
+  let squeezed = false;
+  if (p.career.status !== "student") {
+    squeezed = adjustLifestyle(p, yen((income - oneOff) / priceIndex));
+    if (squeezed)
+      notes.push("収入が減り、暮らしを切り詰めた。一度上げた生活水準は、すぐには下げられない");
+  }
   const expenses = annualExpenses(p, priceIndex);
   let loanPayments = 0;
   for (const loan of p.loans) {
@@ -377,6 +419,7 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
   }
   if (p.loans.some((l) => l.kind === "revolving")) happiness -= 3;
   if (restructured) happiness -= 15;
+  if (squeezed) happiness -= 1;
   const monthly = expenses / 12;
   const buffer = monthly > 0 ? (p.cash + p.portfolio.deposit) / monthly : 12;
   if (buffer < 1) happiness -= 2;
@@ -404,6 +447,7 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
     netWorth: netWorth(p),
     realNetWorth: yen(netWorth(p) / priceIndex),
     livingCost: expenses,
+    lifestyle: p.career.status === "student" ? 0 : livingSpend(p),
     happiness: p.happiness,
     jobId: p.career.jobId,
     jobLevel: p.career.level,

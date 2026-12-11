@@ -22,6 +22,7 @@ bun run build       # ゲームのビルド
 bun run verify      # 上の4つをまとめて実行。コミット前に必ず通す
 bun run --filter '@life/engine' simulate -- 300        # 生き方ごとの結果の分布を見る
 bun run --filter '@life/engine' simulate -- 300 jobs   # 職業ごとの結果も見る
+bun run --filter '@life/engine' tail -- highRisk 10000  # 上位・下位0.1%と、そのとき起きていたことを見る
 ```
 
 Cloudflare の操作は `cf` CLI を使う（Wrangler の設定ファイルは置かない）。`cf` は Node.js で動き、Bun では動かない。
@@ -36,6 +37,7 @@ Cloudflare の操作は `cf` CLI を使う（Wrangler の設定ファイルは�
 - `applyAction` は元の状態を変えずに新しい状態を返す。内部の関数は複製した状態を直接書き換えてよい。
 - 制度の数値（税率・NISA枠・年金額など）は `rules.ts` に集め、出典をコメントで残す。制度が変わったら年度ごとのルールを追加する。
 - ゲーム用の目安（生活費・教育費など）は `costs.ts` に集める。実際の平均額ではないことを明記する。
+- 生活費は収入に合わせて上がる（`COSTS.lifestyle`、`year.ts` の `adjustLifestyle`）。上げるのは早く、下げるのはゆっくり。一時金（退職金など）は生活水準を決める収入に入れない。
 - 実在の銘柄・金融商品・会社名を出さない。特定の商品を勧めない。市場は架空。
 - イベントの解説文（`lesson`）は「正解」ではなく「なぜそうなるか」を書く。不確かな制度の数値は書かない。
 - 新しいイベントは `events/catalog.ts` に追加し、`bun test` の定義チェックを通す。選択肢の `tags` は自動プレイ用で、画面には出さない。

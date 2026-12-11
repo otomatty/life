@@ -142,11 +142,12 @@ export const STRATEGIES: Record<string, Strategy> = {
       const safe = hasEmergencyFund(p);
       const working = p.career.status === "employed";
       return {
-        living: livingFor(p),
+        // 若いうちは暮らしを大きくせず、早く投資に回す（時間を味方にする）
+        living: p.age < 30 ? "frugal" : livingFor(p),
         // 若いうちほど学びの効果が長く続く
         study: !working || p.career.level >= 6 ? "none" : p.age < 45 ? "serious" : "light",
         useNisa: p.age >= 18 && working ? true : p.plan.useNisa,
-        monthlyInvest: monthlyShare(p, safe ? 0.15 : 0.06),
+        monthlyInvest: monthlyShare(p, safe ? 0.18 : 0.06),
         monthlyDeposit: safe ? 0 : monthlyShare(p, 0.08),
         // 中心は分散、一部だけ成長株。年齢とともに値動きの小さい資産を増やす
         allocation:
