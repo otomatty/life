@@ -1,9 +1,11 @@
+import { advance, type BoardPosition, isLane, type Lane, squareAt } from "./board";
 import { checkJobChange, setJob } from "./career";
 import { eligibleEvents, findEvent } from "./events/catalog";
 import { applyEffects } from "./events/effects";
 import type { EventContext, SquareKind } from "./events/types";
 import { findJob } from "./jobs";
 import { generateMarketPath, type MarketYear, marketYear } from "./market";
+import { yen } from "./money";
 import {
   addFlag,
   type CreatePlayerOptions,
@@ -49,6 +51,13 @@ export interface GameState {
   players: PlayerState[];
   /** イベント用の乱数の状態（市場とは別の流れ） */
   rngState: number;
+  /** プレイヤーごとのコマの位置 */
+  positions: Record<string, BoardPosition>;
+  /**
+   * プレイヤーごとのサイコロの乱数の状態。
+   * イベント用の rngState とは別なので、選んだ選択肢が違っても目は変わらない。
+   */
+  diceState: Record<string, number>;
   pending: Record<string, PendingEvent | null>;
   lastRoll: Record<string, number>;
   resolved: ResolvedEvent[];
@@ -64,7 +73,7 @@ export type Trade = {
 
 export type GameAction =
   | { type: "setPlan"; playerId: string; plan: Partial<YearPlan> }
-  | { type: "roll"; playerId: string }
+  | { type: "roll"; playerId: string; lane?: Lane }
   | { type: "land"; playerId: string; square: SquareKind }
   | { type: "choose"; playerId: string; choiceId: string }
   | { type: "trade"; playerId: string; trades: readonly Trade[] }
@@ -94,6 +103,16 @@ export function createGame(
     market: generateMarketPath(deriveSeed(full.seed, "market"), { years }),
     players: players.map((o) => createPlayer({ ...o, startAge: full.startAge })),
     rngState: deriveSeed(full.seed, "events"),
+    positions: Object.fromEntries(
+      players.map((o) => [
+        o.id,
+        { stage: stageOf(full.startAge), index: 0, lane: "steady" as const },
+      ]),
+    ),
+    // 並び順は先頭を0とする。同じ種・同じ順なら、選択が違っても毎年同じ目が出る。
+    diceState: Object.fromEntries(
+      players.map((o, index) => [o.id, deriveSeed(full.seed, `dice:${index}`)]),
+    ),
     pending: Object.fromEntries(players.map((o) => [o.id, null])),
     lastRoll: {},
     resolved: [],
@@ -126,6 +145,26 @@ function playerOf(game: GameState, id: string): PlayerState {
   return player;
 }
 
+function assertNonNegativeFinite(value: unknown, message: string): void {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new GameError(message);
+  }
+}
+
+/** 通信で来た道の指定。省略は undefined。それ以外で道でない値は拒否する。 */
+function requestedLane(lane: unknown): Lane | undefined {
+  if (lane === undefined) return undefined;
+  if (isLane(lane)) return lane;
+  throw new GameError("道の指定が正しくありません");
+}
+
+/** 止まったマスからイベントを1つ引いて、pending に入れる。 */
+function drawEvent(game: GameState, rng: Rng, player: PlayerState, square: SquareKind): void {
+  const candidates = eligibleEvents(player, square, eventContext(game), stageOf(player.age));
+  const event = rng.weighted(candidates, (e) => e.weight);
+  game.pending[player.id] = event ? { eventId: event.id, square } : null;
+}
+
 /**
  * ゲームを1手進める。元の状態は変えず、新しい状態を返す（Durable Objectsで検証・同期しやすくするため）。
  * 乱数の状態も GameState に入っているので、同じ操作の列からは必ず同じ結果になる。
@@ -141,27 +180,52 @@ export function applyAction(state: GameState, action: GameAction): GameState {
   switch (action.type) {
     case "setPlan": {
       const p = playerOf(game, action.playerId);
+      const patch = action.plan;
+      if (patch.monthlyInvest !== undefined) {
+        assertNonNegativeFinite(patch.monthlyInvest, "積立額は0円以上にしてください");
+      }
+      if (patch.monthlyDeposit !== undefined) {
+        assertNonNegativeFinite(patch.monthlyDeposit, "積立額は0円以上にしてください");
+      }
+      if (patch.allocation) {
+        for (const value of Object.values(patch.allocation)) {
+          assertNonNegativeFinite(value, "配分は0以上の数にしてください");
+        }
+      }
       p.plan = {
         ...p.plan,
-        ...action.plan,
-        allocation: { ...p.plan.allocation, ...action.plan.allocation },
+        ...patch,
+        allocation: { ...p.plan.allocation, ...patch.allocation },
       };
-      if (p.plan.monthlyInvest < 0 || p.plan.monthlyDeposit < 0) {
-        throw new GameError("積立額は0円以上にしてください");
-      }
+      if (patch.monthlyInvest !== undefined) p.plan.monthlyInvest = yen(patch.monthlyInvest);
+      if (patch.monthlyDeposit !== undefined) p.plan.monthlyDeposit = yen(patch.monthlyDeposit);
       break;
     }
     case "roll": {
-      playerOf(game, action.playerId);
-      game.lastRoll[action.playerId] = rng.int(1, 6);
+      const p = playerOf(game, action.playerId);
+      const lane = requestedLane(action.lane);
+      if (game.pending[p.id]) throw new GameError("先に今のイベントを選んでください");
+      if (game.lastRoll[p.id] !== undefined)
+        throw new GameError("今年はもうサイコロを振っています");
+      const diceSeed = game.diceState[p.id];
+      if (diceSeed === undefined) throw new GameError("サイコロの状態がありません");
+      const position = game.positions[p.id];
+      if (!position) throw new GameError("コマの位置がありません");
+      const dice = new Rng(diceSeed);
+      const steps = dice.int(1, 6);
+      game.diceState[p.id] = dice.state;
+      game.lastRoll[p.id] = steps;
+      const next = advance(position, steps, lane ?? position.lane);
+      game.positions[p.id] = next;
+      drawEvent(game, rng, p, squareAt(next));
       break;
     }
     case "land": {
+      // 止まったマスを直接指定する。テストとバランスの確認用で、コマの位置は変えない。
+      // 対戦のサーバーでは受け付けないこと（好きなマスに止まれると、サイコロで進む意味がなくなる）。
       const p = playerOf(game, action.playerId);
       if (game.pending[p.id]) throw new GameError("先に今のイベントを選んでください");
-      const candidates = eligibleEvents(p, action.square, ctx, stageOf(p.age));
-      const event = rng.weighted(candidates, (e) => e.weight);
-      game.pending[p.id] = event ? { eventId: event.id, square: action.square } : null;
+      drawEvent(game, rng, p, action.square);
       break;
     }
     case "choose": {
@@ -194,14 +258,18 @@ export function applyAction(state: GameState, action: GameAction): GameState {
     case "trade": {
       const p = playerOf(game, action.playerId);
       for (const t of action.trades) {
-        if (t.amount <= 0) continue;
+        if (typeof t.amount !== "number" || !Number.isFinite(t.amount)) {
+          throw new GameError("売買の金額が正しくありません");
+        }
+        const amount = yen(t.amount);
+        if (amount <= 0) continue;
         if (t.side === "buy") {
           // 指定した口座だけに買う。枠を超えた分や手元にないお金の分は買わない。
-          const amount = Math.min(t.amount, Math.max(0, p.cash));
-          const r = buy(p.portfolio, t.account, t.asset, amount, rules, p.age);
+          const spend = Math.min(amount, Math.max(0, p.cash));
+          const r = buy(p.portfolio, t.account, t.asset, spend, rules, p.age);
           p.cash -= r.bought;
         } else {
-          const r = sell(p.portfolio, t.account, t.asset, t.amount, rules);
+          const r = sell(p.portfolio, t.account, t.asset, amount, rules);
           p.cash += r.net;
           p.stats.taxPaid += r.tax;
         }
@@ -224,7 +292,17 @@ export function applyAction(state: GameState, action: GameAction): GameState {
         settleYear(p, { yearIndex: game.yearIndex, market, rules, rng });
       }
       game.yearIndex += 1;
-      if (game.yearIndex >= game.market.length) game.finished = true;
+      if (game.yearIndex >= game.market.length) {
+        game.finished = true;
+      } else {
+        for (const p of game.players) {
+          const stage = stageOf(p.age);
+          const pos = game.positions[p.id];
+          if (pos && pos.stage !== stage) {
+            game.positions[p.id] = { stage, index: 0, lane: "steady" };
+          }
+        }
+      }
       game.lastRoll = {};
       break;
     }

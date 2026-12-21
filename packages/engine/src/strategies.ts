@@ -1,7 +1,8 @@
+import type { Lane } from "./board";
 import { findEvent } from "./events/catalog";
 import { hasEmergencyFund } from "./events/effects";
 import { estimateEffects } from "./events/evaluate";
-import { type ChoiceTag, type EventChoice, SQUARE_KINDS, type SquareKind } from "./events/types";
+import type { ChoiceTag, EventChoice } from "./events/types";
 import {
   applyAction,
   availableChoices,
@@ -15,7 +16,6 @@ import { DEFAULT_JOB_ID, type Education } from "./jobs";
 import { MAN, yen } from "./money";
 import type { PlayerState, YearPlan } from "./player";
 import { ACCOUNTS, INVEST_ASSET_IDS, investedValue } from "./portfolio";
-import { deriveSeed, Rng } from "./rng";
 import { annualExpenses } from "./year";
 
 /**
@@ -26,6 +26,8 @@ export interface Strategy {
   label: string;
   /** 好む選択肢の性格（前から順に探す） */
   preference: readonly ChoiceTag[];
+  /** 分かれ道で進む道。ハイリスクな方針は挑戦の道。 */
+  lane: Lane;
   /** 投資につながる選択肢を避ける */
   avoidInvesting?: boolean;
   /** 説明（画面用） */
@@ -49,7 +51,8 @@ const monthlyShare = (p: PlayerState, ratio: number): number =>
 function livingFor(p: PlayerState, priceIndex: number): "frugal" | "standard" {
   if (p.career.status !== "employed") return "standard";
   const standard = annualExpenses({ ...p, plan: { ...p.plan, living: "standard" } }, priceIndex);
-  const income = (p.career.gross + p.family.spouseGross * p.career.wageIndex) * 0.78;
+  // 配偶者の額面は開始時点の物価。決算と同じく、今の物価を掛けてから手取りの目安にする。
+  const income = (p.career.gross + p.family.spouseGross * priceIndex) * 0.78;
   return income >= standard * 1.08 ? "standard" : "frugal";
 }
 
@@ -71,6 +74,7 @@ export const STRATEGIES: Record<string, Strategy> = {
     label: "コツコツ積立",
     description: "生活防衛資金を作り、全世界株式に毎月積み立てる。勝負はしない。",
     preference: ["prudent", "neutral"],
+    lane: "steady",
     plan: (p, priceIndex) => ({
       living: livingFor(p, priceIndex),
       monthlyInvest: monthlyShare(p, hasEmergencyFund(p, priceIndex) ? 0.12 : 0.08),
@@ -83,6 +87,7 @@ export const STRATEGIES: Record<string, Strategy> = {
     label: "預金ひとすじ",
     description: "投資はせず、定期預金だけで貯める。",
     preference: ["prudent", "neutral"],
+    lane: "steady",
     avoidInvesting: true,
     plan: (p, priceIndex) => ({
       living: livingFor(p, priceIndex),
@@ -95,6 +100,7 @@ export const STRATEGIES: Record<string, Strategy> = {
     label: "下がると売る",
     description: "積み立てるが、景気が悪くなると怖くなって売り、良くなると買い直す。",
     preference: ["panic", "prudent", "neutral"],
+    lane: "steady",
     plan: (p, priceIndex) =>
       p.flags.includes("panic-out")
         ? { living: livingFor(p, priceIndex), monthlyInvest: 0 }
@@ -125,6 +131,7 @@ export const STRATEGIES: Record<string, Strategy> = {
     description:
       "成長株に集中し、勝負の選択肢は状況を見ずにすべて選ぶ。当たれば大きいが、外れることも多い。",
     preference: ["risky", "prudent", "neutral"],
+    lane: "challenge",
     plan: (p, priceIndex) => ({
       living: livingFor(p, priceIndex),
       monthlyInvest: monthlyShare(p, 0.12),
@@ -137,6 +144,7 @@ export const STRATEGIES: Record<string, Strategy> = {
     description:
       "守り（生活防衛資金・NISA・分散・学び）を固めたうえで、成功の見込みが高いときだけ、失っても困らない額で勝負する。",
     preference: ["prudent", "neutral", "risky"],
+    lane: "challenge",
     plan: (p, priceIndex) => {
       const safe = hasEmergencyFund(p, priceIndex);
       const working = p.career.status === "employed";
@@ -240,21 +248,53 @@ export function pickChoice(
   return pool[0];
 }
 
-const SQUARE_WEIGHT: Record<SquareKind, number> = {
-  bonus: 0.15,
-  expense: 0.15,
-  life: 0.2,
-  career: 0.12,
-  market: 0.15,
-  risk: 0.12,
-  trap: 0.11,
-};
-
 export interface AutoPlayer {
   id: string;
   strategy: string;
   education?: Education;
   jobId?: string;
+}
+
+/**
+ * 1人の1年分（計画→サイコロ→選択→売買）を進める。年末の決算は含まない。
+ * 渡した game は変えず、新しい状態を返す。
+ */
+export function playStrategyTurn(game: GameState, playerId: string, strategyId: string): GameState {
+  const strategy = STRATEGIES[strategyId];
+  if (!strategy) throw new Error(`方針がありません: ${strategyId}`);
+  const player = game.players.find((p) => p.id === playerId);
+  if (!player) throw new Error(`プレイヤーが見つかりません: ${playerId}`);
+  let next = applyAction(game, {
+    type: "setPlan",
+    playerId,
+    plan: strategy.plan(player, currentMarket(game).priceIndex),
+  });
+  next = applyAction(next, { type: "roll", playerId, lane: strategy.lane });
+  const pending = next.pending[playerId];
+  if (pending) {
+    const event = findEvent(pending.eventId);
+    const current = next.players.find((p) => p.id === playerId);
+    const choice = event
+      ? pickChoice(strategy, availableChoices(next, playerId), current, next)
+      : undefined;
+    if (choice) next = applyAction(next, { type: "choose", playerId, choiceId: choice.id });
+  }
+  if (strategy.trades) {
+    const draft = structuredClone(next);
+    const draftPlayer = draft.players.find((p) => p.id === playerId);
+    if (draftPlayer) {
+      const trades = strategy.trades(draftPlayer, draft);
+      // 方針が書き換えたフラグを反映してから売買する
+      next = {
+        ...next,
+        players: next.players.map((p) =>
+          p.id === playerId ? { ...p, flags: draftPlayer.flags } : p,
+        ),
+      };
+      if (trades.length > 0) next = applyAction(next, { type: "trade", playerId, trades });
+    }
+  }
+  return next;
 }
 
 /** 方針どおりに最後まで自動でプレイする。 */
@@ -273,46 +313,9 @@ export function playGame(seed: number, players: readonly AutoPlayer[], endAge = 
           : { education: "university" as const }),
     })),
   );
-  const board = new Rng(deriveSeed(seed, "board"));
   while (!game.finished) {
     for (const auto of players) {
-      const strategy = STRATEGIES[auto.strategy];
-      if (!strategy) throw new Error(`方針がありません: ${auto.strategy}`);
-      const player = game.players.find((p) => p.id === auto.id);
-      if (!player) continue;
-      game = applyAction(game, {
-        type: "setPlan",
-        playerId: auto.id,
-        plan: strategy.plan(player, currentMarket(game).priceIndex),
-      });
-      const square = board.weighted(SQUARE_KINDS, (k) => SQUARE_WEIGHT[k]) ?? "life";
-      game = applyAction(game, { type: "land", playerId: auto.id, square });
-      if (game.pending[auto.id]) {
-        const pending = game.pending[auto.id];
-        const event = pending ? findEvent(pending.eventId) : undefined;
-        const current = game.players.find((p) => p.id === auto.id);
-        const choice = event
-          ? pickChoice(strategy, availableChoices(game, auto.id), current, game)
-          : undefined;
-        if (choice)
-          game = applyAction(game, { type: "choose", playerId: auto.id, choiceId: choice.id });
-      }
-      if (strategy.trades) {
-        const draft = structuredClone(game);
-        const draftPlayer = draft.players.find((p) => p.id === auto.id);
-        if (draftPlayer) {
-          const trades = strategy.trades(draftPlayer, draft);
-          // 方針が書き換えたフラグを反映してから売買する
-          game = {
-            ...game,
-            players: game.players.map((p) =>
-              p.id === auto.id ? { ...p, flags: draftPlayer.flags } : p,
-            ),
-          };
-          if (trades.length > 0)
-            game = applyAction(game, { type: "trade", playerId: auto.id, trades });
-        }
-      }
+      game = playStrategyTurn(game, auto.id, auto.strategy);
     }
     game = applyAction(game, { type: "endYear" });
   }

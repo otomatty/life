@@ -30,6 +30,65 @@ export function hasEmergencyFund(p: PlayerState, priceIndex: number): boolean {
   return p.cash + p.portfolio.deposit >= annualExpenses(p, priceIndex) / 2;
 }
 
+/** 成功の見込みを動かす条件の内訳。画面で「なぜこの見込みか」を見せる。 */
+export interface OddsFactor {
+  kind: "level" | "preparation" | "news" | "buffer";
+  /** 高校生が読める説明。フラグの名前は出さない。 */
+  label: string;
+  /** 今の状況での上乗せ */
+  delta: number;
+  /**
+   * 条件を満たしたときの上乗せ。
+   * 去年の景気は、今見えている景気の上乗せと同じ。
+   * 職業のレベルは、レベル6のときの上乗せ。
+   */
+  max: number;
+}
+
+/**
+ * 成功の見込みへの上乗せを、条件ごとに分ける。
+ * 準備のフラグは1つにまとめる（画面にフラグ名を出さないため）。
+ */
+export function oddsFactors(
+  p: PlayerState,
+  news: MarketYear | null | undefined,
+  priceIndex: number,
+  odds?: Odds,
+): OddsFactor[] {
+  if (!odds) return [];
+  const factors: OddsFactor[] = [];
+  if (odds.perLevel) {
+    factors.push({
+      kind: "level",
+      label: "職業のレベル",
+      delta: (p.career.level - 1) * odds.perLevel,
+      max: 5 * odds.perLevel,
+    });
+  }
+  if (odds.flags && Object.keys(odds.flags).length > 0) {
+    let delta = 0;
+    let max = 0;
+    for (const [flag, bonus] of Object.entries(odds.flags)) {
+      max += bonus;
+      if (p.flags.includes(flag)) delta += bonus;
+    }
+    factors.push({ kind: "preparation", label: "準備してきたこと", delta, max });
+  }
+  if (odds.news) {
+    const delta = news ? (odds.news[news.regime] ?? 0) : 0;
+    factors.push({ kind: "news", label: "去年の景気", delta, max: delta });
+  }
+  if (odds.buffer) {
+    factors.push({
+      kind: "buffer",
+      label: "生活費6か月分の蓄え",
+      delta: hasEmergencyFund(p, priceIndex) ? odds.buffer : 0,
+      max: odds.buffer,
+    });
+  }
+  return factors;
+}
+
 /** その人の今の状況での成功確率。画面に「成功の見込み」として見せてよい。 */
 export function effectiveProbability(
   p: PlayerState,
@@ -40,14 +99,7 @@ export function effectiveProbability(
 ): number {
   if (!odds) return base;
   let x = base;
-  if (odds.perLevel) x += (p.career.level - 1) * odds.perLevel;
-  if (odds.flags) {
-    for (const [flag, bonus] of Object.entries(odds.flags)) {
-      if (p.flags.includes(flag)) x += bonus;
-    }
-  }
-  if (odds.news && news) x += odds.news[news.regime] ?? 0;
-  if (odds.buffer && hasEmergencyFund(p, priceIndex)) x += odds.buffer;
+  for (const factor of oddsFactors(p, news, priceIndex, odds)) x += factor.delta;
   return clamp(x, 0.02, 0.95);
 }
 

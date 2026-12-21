@@ -1,3 +1,4 @@
+export * from "./board";
 export * from "./career";
 export * from "./costs";
 export * from "./events/catalog";
