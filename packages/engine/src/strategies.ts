@@ -36,8 +36,8 @@ export interface Strategy {
     game: GameState,
     choices: readonly EventChoice[],
   ): EventChoice | undefined;
-  /** 毎年の計画 */
-  plan(p: PlayerState): Partial<YearPlan>;
+  /** 毎年の計画。物価だけを渡し、これからの値動きは見せない */
+  plan(p: PlayerState, priceIndex: number): Partial<YearPlan>;
   /** 年末の売買 */
   trades?(p: PlayerState, game: GameState): Trade[];
 }
@@ -46,11 +46,10 @@ const monthlyShare = (p: PlayerState, ratio: number): number =>
   p.career.status === "employed" ? yen((p.career.gross * ratio) / 12) : 0;
 
 /** 収入でまかなえる生活水準を選ぶ（収入が少ないうちは節約する） */
-function livingFor(p: PlayerState): "frugal" | "standard" {
+function livingFor(p: PlayerState, priceIndex: number): "frugal" | "standard" {
   if (p.career.status !== "employed") return "standard";
-  const standard = annualExpenses({ ...p, plan: { ...p.plan, living: "standard" } }, 1);
-  const income =
-    ((p.career.gross + p.family.spouseGross * p.career.wageIndex) * 0.78) / p.career.wageIndex;
+  const standard = annualExpenses({ ...p, plan: { ...p.plan, living: "standard" } }, priceIndex);
+  const income = (p.career.gross + p.family.spouseGross * p.career.wageIndex) * 0.78;
   return income >= standard * 1.08 ? "standard" : "frugal";
 }
 
@@ -72,10 +71,10 @@ export const STRATEGIES: Record<string, Strategy> = {
     label: "コツコツ積立",
     description: "生活防衛資金を作り、全世界株式に毎月積み立てる。勝負はしない。",
     preference: ["prudent", "neutral"],
-    plan: (p) => ({
-      living: livingFor(p),
-      monthlyInvest: monthlyShare(p, hasEmergencyFund(p) ? 0.12 : 0.08),
-      monthlyDeposit: hasEmergencyFund(p) ? 0 : monthlyShare(p, 0.04),
+    plan: (p, priceIndex) => ({
+      living: livingFor(p, priceIndex),
+      monthlyInvest: monthlyShare(p, hasEmergencyFund(p, priceIndex) ? 0.12 : 0.08),
+      monthlyDeposit: hasEmergencyFund(p, priceIndex) ? 0 : monthlyShare(p, 0.04),
       allocation: { bond: 0, worldIndex: 1, domesticIndex: 0, growthStock: 0 },
     }),
   },
@@ -85,8 +84,8 @@ export const STRATEGIES: Record<string, Strategy> = {
     description: "投資はせず、定期預金だけで貯める。",
     preference: ["prudent", "neutral"],
     avoidInvesting: true,
-    plan: (p) => ({
-      living: livingFor(p),
+    plan: (p, priceIndex) => ({
+      living: livingFor(p, priceIndex),
       monthlyInvest: 0,
       monthlyDeposit: monthlyShare(p, 0.12),
     }),
@@ -96,11 +95,11 @@ export const STRATEGIES: Record<string, Strategy> = {
     label: "下がると売る",
     description: "積み立てるが、景気が悪くなると怖くなって売り、良くなると買い直す。",
     preference: ["panic", "prudent", "neutral"],
-    plan: (p) =>
+    plan: (p, priceIndex) =>
       p.flags.includes("panic-out")
-        ? { living: livingFor(p), monthlyInvest: 0 }
+        ? { living: livingFor(p, priceIndex), monthlyInvest: 0 }
         : {
-            living: livingFor(p),
+            living: livingFor(p, priceIndex),
             monthlyInvest: monthlyShare(p, 0.12),
             allocation: { bond: 0, worldIndex: 1, domesticIndex: 0, growthStock: 0 },
           },
@@ -126,8 +125,8 @@ export const STRATEGIES: Record<string, Strategy> = {
     description:
       "成長株に集中し、勝負の選択肢は状況を見ずにすべて選ぶ。当たれば大きいが、外れることも多い。",
     preference: ["risky", "prudent", "neutral"],
-    plan: (p) => ({
-      living: livingFor(p),
+    plan: (p, priceIndex) => ({
+      living: livingFor(p, priceIndex),
       monthlyInvest: monthlyShare(p, 0.12),
       allocation: { bond: 0, worldIndex: 0, domesticIndex: 0, growthStock: 1 },
     }),
@@ -138,12 +137,12 @@ export const STRATEGIES: Record<string, Strategy> = {
     description:
       "守り（生活防衛資金・NISA・分散・学び）を固めたうえで、成功の見込みが高いときだけ、失っても困らない額で勝負する。",
     preference: ["prudent", "neutral", "risky"],
-    plan: (p) => {
-      const safe = hasEmergencyFund(p);
+    plan: (p, priceIndex) => {
+      const safe = hasEmergencyFund(p, priceIndex);
       const working = p.career.status === "employed";
       return {
         // 若いうちは暮らしを大きくせず、早く投資に回す（時間を味方にする）
-        living: p.age < 30 ? "frugal" : livingFor(p),
+        living: p.age < 30 ? "frugal" : livingFor(p, priceIndex),
         // 若いうちほど学びの効果が長く続く
         study: !working || p.career.level >= 6 ? "none" : p.age < 45 ? "serious" : "light",
         useNisa: p.age >= 18 && working ? true : p.plan.useNisa,
@@ -281,7 +280,11 @@ export function playGame(seed: number, players: readonly AutoPlayer[], endAge = 
       if (!strategy) throw new Error(`方針がありません: ${auto.strategy}`);
       const player = game.players.find((p) => p.id === auto.id);
       if (!player) continue;
-      game = applyAction(game, { type: "setPlan", playerId: auto.id, plan: strategy.plan(player) });
+      game = applyAction(game, {
+        type: "setPlan",
+        playerId: auto.id,
+        plan: strategy.plan(player, currentMarket(game).priceIndex),
+      });
       const square = board.weighted(SQUARE_KINDS, (k) => SQUARE_WEIGHT[k]) ?? "life";
       game = applyAction(game, { type: "land", playerId: auto.id, square });
       if (game.pending[auto.id]) {

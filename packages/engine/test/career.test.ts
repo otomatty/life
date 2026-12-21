@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  annualExpenses,
   applyAction,
   breakthroughChance,
   checkJobChange,
@@ -12,6 +13,7 @@ import {
   findEvent,
   type GameState,
   gainExp,
+  hasEmergencyFund,
   JOB_LIST,
   JOBS,
   jobById,
@@ -222,13 +224,34 @@ describe("状況で変わる成功の見込み", () => {
     const p = structuredClone(player(g));
     const odds = { perLevel: 0.1, news: { boom: -0.2, crisis: 0.2 } } as const;
     const market = currentMarket(g);
-    expect(effectiveProbability(p, null, 0.3, odds)).toBeCloseTo(0.3);
+    const price = market.priceIndex;
+    expect(effectiveProbability(p, null, price, 0.3, odds)).toBeCloseTo(0.3);
     p.career.level = 4;
-    expect(effectiveProbability(p, null, 0.3, odds)).toBeCloseTo(0.6);
-    expect(effectiveProbability(p, { ...market, regime: "boom" }, 0.3, odds)).toBeCloseTo(0.4);
-    expect(effectiveProbability(p, { ...market, regime: "crisis" }, 0.9, odds)).toBe(0.95);
+    expect(effectiveProbability(p, null, price, 0.3, odds)).toBeCloseTo(0.6);
+    expect(effectiveProbability(p, { ...market, regime: "boom" }, price, 0.3, odds)).toBeCloseTo(
+      0.4,
+    );
+    expect(effectiveProbability(p, { ...market, regime: "crisis" }, price, 0.9, odds)).toBe(0.95);
     p.career.level = 1;
-    expect(effectiveProbability(p, { ...market, regime: "boom" }, 0.1, odds)).toBe(0.02);
+    expect(effectiveProbability(p, { ...market, regime: "boom" }, price, 0.1, odds)).toBe(0.02);
+  });
+
+  test("物価が2倍だと、同じ現金・預金では蓄えなしになり、確率の上乗せも外れる", () => {
+    const p = structuredClone(player(newGame("office")));
+    const half = annualExpenses(p, 1) / 2;
+    p.cash = half / 2;
+    p.portfolio.deposit = half / 2;
+    const odds = { buffer: 0.1 } as const;
+
+    expect(hasEmergencyFund(p, 1)).toBe(true);
+    expect(hasEmergencyFund(p, 2)).toBe(false);
+    expect(effectiveProbability(p, null, 1, 0.3, odds)).toBeCloseTo(0.4);
+    expect(effectiveProbability(p, null, 2, 0.3, odds)).toBeCloseTo(0.3);
+
+    p.cash *= 2;
+    p.portfolio.deposit *= 2;
+    expect(hasEmergencyFund(p, 2)).toBe(true);
+    expect(effectiveProbability(p, null, 2, 0.3, odds)).toBeCloseTo(0.4);
   });
 
   test("暗号資産は、ブームの後は不利で、冷え込んだ後は有利と見積もられる", () => {

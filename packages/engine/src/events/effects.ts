@@ -25,15 +25,16 @@ export interface EffectResult {
   outcomes: boolean[];
 }
 
-/** 生活費の6か月分を、現金と預金で持てているか */
-export function hasEmergencyFund(p: PlayerState): boolean {
-  return p.cash + p.portfolio.deposit >= annualExpenses(p, 1) / 2;
+/** その年の物価での生活費6か月分を、現金と預金で持てているか */
+export function hasEmergencyFund(p: PlayerState, priceIndex: number): boolean {
+  return p.cash + p.portfolio.deposit >= annualExpenses(p, priceIndex) / 2;
 }
 
 /** その人の今の状況での成功確率。画面に「成功の見込み」として見せてよい。 */
 export function effectiveProbability(
   p: PlayerState,
   news: MarketYear | null | undefined,
+  priceIndex: number,
   base: number,
   odds?: Odds,
 ): number {
@@ -46,7 +47,7 @@ export function effectiveProbability(
     }
   }
   if (odds.news && news) x += odds.news[news.regime] ?? 0;
-  if (odds.buffer && hasEmergencyFund(p)) x += odds.buffer;
+  if (odds.buffer && hasEmergencyFund(p, priceIndex)) x += odds.buffer;
   return clamp(x, 0.02, 0.95);
 }
 
@@ -221,7 +222,9 @@ function applyEffect(p: PlayerState, e: Effect, ctx: EffectContext, out: EffectR
     case "speculate": {
       const stake = yen(Math.max(0, p.cash) * e.ratioOfCash);
       if (stake <= 0) return;
-      const win = ctx.rng.chance(effectiveProbability(p, ctx.news, e.winProbability, e.odds));
+      const win = ctx.rng.chance(
+        effectiveProbability(p, ctx.news, ctx.market.priceIndex, e.winProbability, e.odds),
+      );
       out.outcomes.push(win);
       const change = yen(stake * ((win ? e.winMultiple : e.loseMultiple) - 1));
       p.cash += change;
@@ -236,7 +239,9 @@ function applyEffect(p: PlayerState, e: Effect, ctx: EffectContext, out: EffectR
       return;
     }
     case "chance": {
-      const ok = ctx.rng.chance(effectiveProbability(p, ctx.news, e.probability, e.odds));
+      const ok = ctx.rng.chance(
+        effectiveProbability(p, ctx.news, ctx.market.priceIndex, e.probability, e.odds),
+      );
       out.outcomes.push(ok);
       for (const inner of ok ? e.success : e.failure) applyEffect(p, inner, ctx, out);
       return;

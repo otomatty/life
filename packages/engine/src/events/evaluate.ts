@@ -100,7 +100,7 @@ function estimateOne(p: PlayerState, e: Effect, ctx: EvaluateContext): Estimate 
     }
     case "speculate": {
       const stake = cash * e.ratioOfCash;
-      const pw = effectiveProbability(p, ctx.news, e.winProbability, e.odds);
+      const pw = effectiveProbability(p, ctx.news, ctx.market.priceIndex, e.winProbability, e.odds);
       return {
         expected: stake * (pw * e.winMultiple + (1 - pw) * e.loseMultiple - 1),
         worst: stake * (e.loseMultiple - 1),
@@ -113,7 +113,7 @@ function estimateOne(p: PlayerState, e: Effect, ctx: EvaluateContext): Estimate 
       return { expected: v, worst: 0 };
     }
     case "chance": {
-      const pr = effectiveProbability(p, ctx.news, e.probability, e.odds);
+      const pr = effectiveProbability(p, ctx.news, ctx.market.priceIndex, e.probability, e.odds);
       const s = estimateEffects(p, e.success, ctx);
       const f = estimateEffects(p, e.failure, ctx);
       return {
