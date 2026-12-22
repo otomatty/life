@@ -18,6 +18,8 @@ export interface BoardPiece {
   name: string;
   position: BoardPosition;
   colorIndex: number;
+  /** コマに出す文字。指定がなければ名前の先頭。 */
+  mark?: string;
 }
 
 export interface BoardAnimation {
@@ -138,7 +140,7 @@ export function renderBoard(parent: HTMLElement, model: BoardModel): void {
     const token = h(
       "span",
       { class: `piece ${color}`, ariaLabel: `${piece.name}のコマ` },
-      initialOf(piece.name),
+      piece.mark ?? initialOf(piece.name),
     );
     const startAt =
       model.animation && model.animation.pieceId === piece.id

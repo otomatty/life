@@ -109,10 +109,36 @@ function moneyField(name: string, label: string, yenAmount: number, note: string
   );
 }
 
+export function readPlanForm(
+  form: HTMLFormElement,
+  fallback: YearPlan,
+): { plan: Partial<YearPlan>; lane: Lane | undefined } {
+  const living = livingOf(radioValue(form, "living"), fallback.living);
+  const study = studyOf(radioValue(form, "study"), fallback.study);
+  const invest = form.elements.namedItem("invest");
+  const deposit = form.elements.namedItem("deposit");
+  const nisa = form.elements.namedItem("nisa");
+  const laneValue = radioValue(form, "lane");
+  const lane = laneValue && isLane(laneValue) ? laneValue : undefined;
+  return {
+    plan: {
+      living,
+      study,
+      monthlyInvest: invest instanceof HTMLInputElement ? readMan(invest) : 0,
+      monthlyDeposit: deposit instanceof HTMLInputElement ? readMan(deposit) : 0,
+      allocation: readAllocation(form),
+      useNisa: nisa instanceof HTMLInputElement && nisa.checked,
+    },
+    lane,
+  };
+}
+
 export function renderPlan(
   panel: HTMLElement,
   session: Session,
   onRoll: (plan: Partial<YearPlan>, lane: Lane | undefined) => void,
+  onOpenJob: (plan: Partial<YearPlan>) => void,
+  onOpenTrade: (plan: Partial<YearPlan>) => void,
 ): void {
   const you = humanPlayer(session);
   const plan = you.plan;
@@ -120,24 +146,8 @@ export function renderPlan(
   const form = h("form");
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const living = livingOf(radioValue(form, "living"), plan.living);
-    const study = studyOf(radioValue(form, "study"), plan.study);
-    const invest = form.elements.namedItem("invest");
-    const deposit = form.elements.namedItem("deposit");
-    const nisa = form.elements.namedItem("nisa");
-    const laneValue = radioValue(form, "lane");
-    const lane = laneValue && isLane(laneValue) ? laneValue : undefined;
-    onRoll(
-      {
-        living,
-        study,
-        monthlyInvest: invest instanceof HTMLInputElement ? readMan(invest) : 0,
-        monthlyDeposit: deposit instanceof HTMLInputElement ? readMan(deposit) : 0,
-        allocation: readAllocation(form),
-        useNisa: nisa instanceof HTMLInputElement && nisa.checked,
-      },
-      lane,
-    );
+    const next = readPlanForm(form, plan);
+    onRoll(next.plan, next.lane);
   });
 
   const news = lastYearLines(session.game);
@@ -164,7 +174,9 @@ export function renderPlan(
       h(
         "p",
         {},
-        `差し引きは${formatYen(left)}です。毎月の積立は、この残りから考えると無理が少ないです。`,
+        left < 0
+          ? "去年は赤字でした。積立や暮らしの大きさを見直す手がかりになります。"
+          : `差し引きは${formatYen(left)}です。毎月の積立は、この残りから考えると無理が少ないです。`,
       ),
     );
   }
@@ -212,6 +224,26 @@ export function renderPlan(
 
   form.append(
     h("h2", {}, "今年の使い方"),
+    h(
+      "div",
+      { class: "plan-links" },
+      h(
+        "button",
+        {
+          class: "secondary",
+          onClick: () => onOpenJob(readPlanForm(form, plan).plan),
+        },
+        "転職を考える",
+      ),
+      h(
+        "button",
+        {
+          class: "secondary",
+          onClick: () => onOpenTrade(readPlanForm(form, plan).plan),
+        },
+        "売買する",
+      ),
+    ),
     livingBox,
     studyBox,
     moneyField(
@@ -235,7 +267,7 @@ export function renderPlan(
     h(
       "p",
       { class: "note" },
-      "商品は架空の市場のものです。将来の値動きを約束するものではありません。数字は比率で、合計から割合に直して使います。",
+      "商品は架空の市場のものです。将来の値動きを約束するものではありません。数字は比率です。",
     ),
   );
   const percentNodes = new Map<InvestAssetId, HTMLElement>();

@@ -53,14 +53,23 @@ export function renderSettlement(root: HTMLElement, session: Session, onNext: ()
     ),
   );
   if (market) root.append(returns);
+  const money = h("table", { class: "money-table" });
+  const moneyBody = h("tbody");
+  const moneyRows: [string, string][] = [
+    ["収入", formatYen(report.income)],
+    ["支出", formatYen(report.expenses)],
+    ["返済", formatYen(report.loanPayments)],
+    ["積立", formatYen(report.invested)],
+    ["値動きの損益", formatYen(report.investmentGain)],
+    ["税金と社会保険料", formatYen(report.taxes)],
+  ];
+  for (const [label, value] of moneyRows) {
+    moneyBody.append(h("tr", {}, h("th", {}, label), h("td", { class: "num" }, value)));
+  }
+  money.append(moneyBody);
   root.append(
     h("h2", {}, "お金の出入り"),
-    h("p", {}, `収入 ${formatYen(report.income)}`),
-    h("p", {}, `支出 ${formatYen(report.expenses)}`),
-    h("p", {}, `返済 ${formatYen(report.loanPayments)}`),
-    h("p", {}, `積立 ${formatYen(report.invested)}`),
-    h("p", {}, `値動きの損益 ${formatYen(report.investmentGain)}`),
-    h("p", {}, `税金と社会保険料 ${formatYen(report.taxes)}`),
+    h("div", { class: "table-wrap" }, money),
     h("p", {}, netDiff),
     h("h2", {}, "暮らしと仕事"),
     h("p", {}, happinessLine(report.happiness, prev?.happiness)),

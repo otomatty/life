@@ -1,5 +1,4 @@
 import {
-  EDUCATION_LABEL,
   type Education,
   estimatedTuition,
   findJob,
@@ -17,7 +16,7 @@ import {
   studyYearsFor,
 } from "@life/engine";
 import { h } from "../dom";
-import { AUTO_JOB, type Session, type Setup } from "../session";
+import { AUTO_JOB, type CpuSetup, type Session, type Setup } from "../session";
 
 const EDUCATIONS = ["highSchool", "vocational", "university"] as const;
 const CATEGORIES = [
@@ -39,13 +38,34 @@ function radioValue(form: HTMLFormElement, name: string): string | null {
   return null;
 }
 
+function schoolLabel(education: Education): string {
+  if (education === "highSchool") return "高校卒業後";
+  if (education === "vocational") return "専門学校";
+  return "大学";
+}
+
 function educationText(job: Job, education: Education): string {
   const years = studyYearsFor(job, education);
   if (education === "highSchool") {
     return years === 0 ? "高校卒業後に就職（学ぶ年数 0年）" : `高校卒業後（学ぶ年数 ${years}年）`;
   }
-  const school = education === "vocational" ? "専門学校" : "大学";
-  return `${school}（学ぶ年数 ${years}年）`;
+  return `${schoolLabel(education)}（学ぶ年数 ${years}年）`;
+}
+
+export const DEFAULT_CPU_STRATEGIES = ["steady", "highRisk", "skilled"] as const;
+
+/** 人数分のCPUの初期値。previous にある分だけ引き継ぎ、足りない分は初期の方針を使う。 */
+export function cpuFieldsForCount(count: number, previous: readonly CpuSetup[]): CpuSetup[] {
+  const n = Math.max(0, Math.min(3, Math.floor(count)));
+  const fields: CpuSetup[] = [];
+  for (let index = 0; index < n; index++) {
+    const kept = previous[index];
+    fields.push({
+      strategy: kept?.strategy ?? DEFAULT_CPU_STRATEGIES[index] ?? "steady",
+      jobId: kept?.jobId ?? AUTO_JOB,
+    });
+  }
+  return fields;
 }
 
 function randomSeed(): number {
@@ -219,7 +239,7 @@ export function renderStart(
             { class: "job-meta" },
             `${JOB_KIND_LABEL[job.kind]}・${JOB_RISK_LABEL[job.risk]}`,
           ),
-          h("span", {}, `必要な学歴: ${EDUCATION_LABEL[job.education]}`),
+          h("span", {}, `必要な学歴: ${schoolLabel(job.education)}`),
           h("span", {}, yearText),
           h("span", {}, `レベル1 ${first.title} ${formatYen(first.gross)}`),
           h("span", {}, `レベル6 ${last.title} ${formatYen(last.gross)}`),
@@ -229,57 +249,44 @@ export function renderStart(
     );
   }
 
-  const readCpus = (): { strategy: string; jobId: string }[] => {
-    const count = Number(cpuCount.value);
-    const cpus: { strategy: string; jobId: string }[] = [];
-    for (let index = 0; index < count; index++) {
+  const readExistingCpus = (): CpuSetup[] => {
+    const previous: CpuSetup[] = [];
+    for (let index = 0; index < 3; index++) {
       const strategy = form.elements.namedItem(`strategy-${index}`);
       const job = form.elements.namedItem(`cpu-job-${index}`);
-      cpus.push({
-        strategy: strategy instanceof HTMLSelectElement ? strategy.value : "steady",
+      if (!(strategy instanceof HTMLSelectElement)) break;
+      previous.push({
+        strategy: strategy.value,
         jobId: job instanceof HTMLSelectElement ? job.value : AUTO_JOB,
       });
     }
-    return cpus;
+    return previous;
   };
 
+  const readCpus = (): CpuSetup[] => cpuFieldsForCount(Number(cpuCount.value), readExistingCpus());
+
   const renderCpus = (): void => {
-    const previous = readCpus();
-    const count = Number(cpuCount.value);
+    const fields = cpuFieldsForCount(Number(cpuCount.value), readExistingCpus());
     cpuBox.replaceChildren();
-    for (let index = 0; index < count; index++) {
-      const kept = previous[index];
+    for (let index = 0; index < fields.length; index++) {
+      const field = fields[index];
+      if (!field) continue;
+      const chosen = field.strategy;
       const strategy = h("select", {
         name: `strategy-${index}`,
         ariaLabel: `${index + 1}人目の方針`,
       });
       for (const item of Object.values(STRATEGIES)) {
-        strategy.append(
-          h(
-            "option",
-            { value: item.id, selected: (kept?.strategy ?? "steady") === item.id },
-            item.label,
-          ),
-        );
+        strategy.append(h("option", { value: item.id, selected: chosen === item.id }, item.label));
       }
-      const description = h(
-        "p",
-        { class: "note" },
-        STRATEGIES[kept?.strategy ?? "steady"]?.description ?? "",
-      );
+      const description = h("p", { class: "note" }, STRATEGIES[chosen]?.description ?? "");
       strategy.addEventListener("change", () => {
         description.textContent = STRATEGIES[strategy.value]?.description ?? "";
       });
       const job = h("select", { name: `cpu-job-${index}`, ariaLabel: `${index + 1}人目の職業` });
-      job.append(
-        h(
-          "option",
-          { value: AUTO_JOB, selected: (kept?.jobId ?? AUTO_JOB) === AUTO_JOB },
-          "おまかせ",
-        ),
-      );
+      job.append(h("option", { value: AUTO_JOB, selected: field.jobId === AUTO_JOB }, "おまかせ"));
       for (const item of JOB_LIST) {
-        job.append(h("option", { value: item.id, selected: kept?.jobId === item.id }, item.name));
+        job.append(h("option", { value: item.id, selected: field.jobId === item.id }, item.name));
       }
       cpuBox.append(
         h(
@@ -317,7 +324,7 @@ export function renderStart(
     h(
       "p",
       { class: "note" },
-      "CPUは年末に、選んだ方針で1年を進めます。おまかせの職業は、開始時の種から決まります。",
+      "CPUは年末に、選んだ方針で1年を進めます。おまかせにすると、職業は自動で決まります。",
     ),
     cpuBox,
     h("h2", {}, "職業"),

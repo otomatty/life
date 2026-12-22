@@ -12,6 +12,7 @@ import {
   playStrategyTurn,
   Rng,
   STRATEGIES,
+  type Trade,
 } from "@life/engine";
 
 /** 人間のプレイヤーID。並びの先頭。 */
@@ -78,7 +79,7 @@ export function startSession(setup: Setup): Session {
     { id: HUMAN_ID, name, jobId: job.id, education },
     ...cpus.map((cpu, index) => ({
       id: `cpu${index + 1}`,
-      name: STRATEGIES[cpu.strategy]?.label ?? `CPU${index + 1}`,
+      name: `CPU${index + 1} ${STRATEGIES[cpu.strategy]?.label ?? "CPU"}`,
       jobId: cpu.jobId,
     })),
   ]);
@@ -88,6 +89,29 @@ export function startSession(setup: Setup): Session {
 /** 人間の操作を1つ進める。 */
 export function act(session: Session, action: GameAction): Session {
   return { ...session, game: applyAction(session.game, action) };
+}
+
+/**
+ * 最新のセッションを持ち、操作のたびにそこから進める。
+ * 画面を開いた時点の状態を使い回すと、続けて行った売買が消える。
+ */
+export function followSession(initial: Session): {
+  get: () => Session;
+  apply: (action: GameAction) => Session;
+} {
+  let latest = initial;
+  return {
+    get: () => latest,
+    apply: (action) => {
+      latest = act(latest, action);
+      return latest;
+    },
+  };
+}
+
+/** 人間の売買を、渡した最新のセッションから進める。 */
+export function applyHumanTrade(session: Session, trade: Trade): Session {
+  return act(session, { type: "trade", playerId: HUMAN_ID, trades: [trade] });
 }
 
 /** CPU全員の手番を進めてから、年末の決算をする。 */

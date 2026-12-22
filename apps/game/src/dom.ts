@@ -27,6 +27,7 @@ export interface Props {
   open?: boolean;
   htmlFor?: string;
   ariaLabel?: string;
+  ariaHidden?: "true" | "false";
   ariaLive?: "polite" | "assertive" | "off";
   ariaBusy?: "true" | "false";
   ariaPressed?: "true" | "false";
@@ -35,6 +36,9 @@ export interface Props {
   onInput?: (event: Event) => void;
   onChange?: (event: Event) => void;
   onSubmit?: (event: SubmitEvent) => void;
+  onKeyDown?: (event: KeyboardEvent) => void;
+  onPointerDown?: (event: PointerEvent) => void;
+  onPointerMove?: (event: PointerEvent) => void;
 }
 
 function appendChild(parent: HTMLElement, child: Child): void {
@@ -86,6 +90,7 @@ function applyProps(el: HTMLElement, props: Props): void {
   if (props.inputMode !== undefined) el.setAttribute("inputmode", props.inputMode);
   if (props.autoComplete !== undefined) el.setAttribute("autocomplete", props.autoComplete);
   if (props.ariaLabel !== undefined) el.setAttribute("aria-label", props.ariaLabel);
+  if (props.ariaHidden !== undefined) el.setAttribute("aria-hidden", props.ariaHidden);
   if (props.ariaLive !== undefined) el.setAttribute("aria-live", props.ariaLive);
   if (props.ariaBusy !== undefined) el.setAttribute("aria-busy", props.ariaBusy);
   if (props.ariaPressed !== undefined) el.setAttribute("aria-pressed", props.ariaPressed);
@@ -111,6 +116,21 @@ function applyProps(el: HTMLElement, props: Props): void {
   if (props.onChange) el.addEventListener("change", (event) => props.onChange?.(event));
   if (props.onSubmit && el instanceof HTMLFormElement) {
     el.addEventListener("submit", (event) => props.onSubmit?.(event));
+  }
+  if (props.onKeyDown) {
+    el.addEventListener("keydown", (event) => {
+      if (event instanceof KeyboardEvent) props.onKeyDown?.(event);
+    });
+  }
+  if (props.onPointerDown) {
+    el.addEventListener("pointerdown", (event) => {
+      if (event instanceof PointerEvent) props.onPointerDown?.(event);
+    });
+  }
+  if (props.onPointerMove) {
+    el.addEventListener("pointermove", (event) => {
+      if (event instanceof PointerEvent) props.onPointerMove?.(event);
+    });
   }
 }
 

@@ -136,6 +136,11 @@ input[type="range"] {
   outline-offset: 2px;
 }
 
+h1[tabindex="-1"]:focus,
+h2[tabindex="-1"]:focus {
+  outline: none;
+}
+
 .dev-flag {
   margin: 0;
   padding: 4px 12px;
@@ -231,6 +236,204 @@ legend {
   border-color: var(--accent);
 }
 
+button.job-card {
+  width: 100%;
+  background: var(--bg-raised);
+  color: var(--ink);
+  border-color: var(--line);
+  text-align: left;
+}
+
+.job-blocked {
+  opacity: 0.85;
+}
+
+.plan-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.plan-links .secondary {
+  flex: 1 1 8rem;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.table-wrap:focus {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.money-table,
+.compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+
+.money-table th,
+.money-table td,
+.compare-table th,
+.compare-table td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.money-table .num,
+.compare-table .num,
+td.num,
+th.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.finished-table th:first-child,
+.finished-table td:first-child,
+.finished-table .fi,
+.kind-table th:first-child,
+.kind-table td:first-child {
+  white-space: nowrap;
+}
+
+.kind-table th:first-child,
+.kind-table td:first-child {
+  width: 6.5rem;
+}
+
+.chart-wrap {
+  width: 100%;
+  max-width: 100%;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.wealth-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.band-boom {
+  fill: #f6d98a;
+  background: #f6d98a;
+}
+
+.band-normal {
+  fill: #e7e0d4;
+  background: #e7e0d4;
+}
+
+.band-recession {
+  fill: #f3b5a6;
+  background: #f3b5a6;
+}
+
+.band-crisis {
+  fill: #d3c2ee;
+  background: #d3c2ee;
+}
+
+.chart-zero,
+.chart-grid {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+
+.chart-grid {
+  stroke-opacity: 0.35;
+}
+
+.chart-tick {
+  font-size: 14px;
+  fill: var(--ink);
+}
+
+.chart-line {
+  stroke-width: 2;
+}
+
+.line-you {
+  stroke: var(--piece-you);
+  stroke-width: 3.5;
+}
+
+.line-1 {
+  stroke: var(--piece-1);
+  stroke-dasharray: 6 3;
+}
+
+.line-2 {
+  stroke: var(--piece-2);
+  stroke-dasharray: 2 3;
+}
+
+.line-3 {
+  stroke: var(--piece-3);
+  stroke-dasharray: 8 3 2 3;
+}
+
+.chart-name {
+  font-size: 14px;
+  fill: var(--ink);
+}
+
+.line-swatch {
+  display: inline-block;
+  width: 1.6rem;
+  height: 0;
+  border-top: 3px solid var(--piece-1);
+  flex: 0 0 auto;
+}
+
+.line-swatch.line-you {
+  border-top-color: var(--piece-you);
+  border-top-width: 4px;
+}
+
+.line-swatch.line-1 {
+  border-top-color: var(--piece-1);
+  border-top-style: dashed;
+}
+
+.line-swatch.line-2 {
+  border-top-color: var(--piece-2);
+  border-top-style: dotted;
+}
+
+.line-swatch.line-3 {
+  border-top-color: var(--piece-3);
+  border-top-style: dashed;
+}
+
+.chart-marker {
+  fill: var(--accent);
+}
+
+.chart-readout {
+  font-size: 0.92rem;
+}
+
+.lesson-card {
+  margin: 12px 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-raised);
+}
+
+.compare-mount {
+  margin: 8px 0 16px;
+}
+
 .job-body {
   display: flex;
   flex-direction: column;
@@ -297,11 +500,30 @@ legend {
   margin: 0;
 }
 
-.cpu-list summary {
+.cpu-list summary,
+.fold summary {
   display: flex;
   align-items: center;
+  gap: 8px;
   min-height: 44px;
   cursor: pointer;
+  list-style: none;
+}
+
+.cpu-list summary::-webkit-details-marker,
+.fold summary::-webkit-details-marker {
+  display: none;
+}
+
+.cpu-list summary::before,
+.fold summary::before {
+  content: "▶";
+  font-size: 0.85rem;
+}
+
+.cpu-list[open] summary::before,
+.fold[open] summary::before {
+  content: "▼";
 }
 
 .play-layout {
@@ -318,17 +540,20 @@ legend {
 .board {
   display: grid;
   grid-template-columns: repeat(10, minmax(0, 1fr));
-  grid-template-rows: repeat(5, minmax(2.6rem, auto));
+  grid-template-rows: repeat(5, auto);
   gap: 3px;
   width: 100%;
 }
 
 .cell {
+  position: relative;
   min-width: 0;
+  aspect-ratio: 1 / 1.22;
   border-radius: 4px;
   padding: 1px;
   text-align: center;
   color: var(--ink);
+  overflow: visible;
 }
 
 .cell[data-kind="bonus"],
@@ -375,32 +600,47 @@ legend {
 
 .mark {
   display: block;
-  font-size: 0.85rem;
+  position: absolute;
+  top: 1px;
+  left: 2px;
+  font-size: 0.68rem;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.1;
+  text-align: left;
 }
 
 .start-mark {
   display: block;
-  font-size: 0.65rem;
+  position: absolute;
+  top: 0.85rem;
+  left: 2px;
+  font-size: 0.58rem;
   line-height: 1;
 }
 
 .pieces {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 1px;
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  left: auto;
+  top: auto;
+  width: 72%;
+  height: 68%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  place-items: center;
+  pointer-events: none;
 }
 
 .piece {
-  width: 1.05rem;
-  height: 1.05rem;
+  width: 0.95rem;
+  height: 0.95rem;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.65rem;
+  font-size: 0.62rem;
   line-height: 1;
   color: var(--accent-ink);
 }
@@ -493,19 +733,44 @@ legend {
   font-weight: 700;
 }
 
-.choice-block {
-  margin: 12px 0;
-}
-
-.choice-button {
+.choice-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
   width: 100%;
+  margin: 12px 0;
+  padding: 12px;
   text-align: left;
+  background: var(--bg-raised);
+  color: var(--ink);
+  border: 2px solid var(--line);
 }
 
-.odds,
-.factor-lead {
-  margin-bottom: 0;
+.choice-label {
   font-weight: 700;
+}
+
+.odds {
+  font-weight: 700;
+}
+
+.factor-lead {
+  margin-top: 4px;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.factors {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.85rem;
+}
+
+.factor {
+  color: var(--muted);
 }
 
 .stepper {
@@ -536,8 +801,35 @@ legend {
   width: 100%;
 }
 
+.play-again {
+  margin: 24px 0 8px;
+}
+
+.play-again .primary {
+  width: 100%;
+}
+
+.action-bar.action-row {
+  display: flex;
+  gap: 8px;
+}
+
+.action-bar.action-row .primary,
+.action-bar.action-row .secondary {
+  flex: 1 1 0;
+  width: auto;
+}
+
+.trade-result {
+  background: var(--bg-raised);
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+
 .ranking {
-  padding-left: 1.2rem;
+  padding-left: 0;
+  list-style: none;
   font-size: 1.1rem;
 }
 
@@ -561,6 +853,29 @@ legend {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+@media (max-width: 719px) {
+  .hud-money {
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+    font-size: 0.88rem;
+    gap: 1px 8px;
+  }
+
+  .hud-money dt.hud-stage,
+  .hud-money dd.hud-stage {
+    display: none;
+  }
+
+  .hud-money dt.hud-job {
+    grid-column: 1;
+    margin-top: 4px;
+  }
+
+  .hud-money dd.hud-job {
+    grid-column: 2 / -1;
+    margin-top: 4px;
+  }
 }
 
 @media (min-width: 720px) {

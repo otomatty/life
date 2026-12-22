@@ -34,6 +34,14 @@ export function chancePercent(probability: number): number {
   return Math.round(probability * 20) * 5;
 }
 
+/** 成功の見込みの表示。ごく小さいときは「5%未満」、ほぼ確実なときは「95%以上」。 */
+export function chanceLabel(probability: number): string {
+  if (probability < 0.05) return "5%未満";
+  const rounded = chancePercent(probability);
+  if (rounded >= 100) return "95%以上";
+  return `約${rounded}%`;
+}
+
 export function signedPercent(rate: number): string {
   const value = Math.round(rate * 1000) / 10;
   const body = Math.abs(value).toLocaleString("ja-JP");
@@ -56,6 +64,7 @@ export function formatFactor(factor: OddsFactor): string {
     if (factor.delta !== 0) return `${factor.label} あり（${signedPoints(factor.delta)}）`;
     return `${factor.label} なし（あれば${signedPoints(factor.max)}）`;
   }
+  if (factor.kind === "news" && factor.delta === 0) return "去年の景気 今は影響なし";
   return `${factor.label} ${signedPoints(factor.delta)}`;
 }
 

@@ -30,6 +30,42 @@ export function financialIndependenceAge(p: PlayerState): number | null {
   return null;
 }
 
+/** 最終スコアの内訳。合計を四捨五入すると score になる。点数の計算そのものは変えない。 */
+export interface ScoreBreakdown {
+  /** 実質の純資産から出した点数（10万円で1点） */
+  wealth: number;
+  /** 平均の幸福度から出した点数 */
+  happiness: number;
+  /** 経済的自立に届いた早さの点数 */
+  independence: number;
+  score: number;
+}
+
+function averageHappinessOf(p: PlayerState): number {
+  return p.history.length > 0
+    ? p.history.reduce((s, r) => s + r.happiness, 0) / p.history.length
+    : p.happiness;
+}
+
+/**
+ * 最終スコアの内訳を返す。finalResult と同じ計算を使い、食い違わないようにする。
+ */
+export function scoreBreakdown(game: GameState, p: PlayerState): ScoreBreakdown {
+  const last = p.history[p.history.length - 1];
+  const realNetWorth = last?.realNetWorth ?? 0;
+  const averageHappiness = averageHappinessOf(p);
+  const fiAge = financialIndependenceAge(p);
+  const independence = fiAge === null ? 0 : (game.config.endAge - fiAge) * 30;
+  const wealth = realNetWorth / 100_000;
+  const happiness = averageHappiness * 10;
+  return {
+    wealth,
+    happiness,
+    independence,
+    score: Math.round(wealth + happiness + independence),
+  };
+}
+
 /**
  * 最終スコア（暫定）。お金だけでなく幸福度と「自由になれた早さ」も評価し、
  * 一発勝負の賭けや極端な節約が有利になりすぎないようにする。
@@ -37,13 +73,9 @@ export function financialIndependenceAge(p: PlayerState): number | null {
 export function finalResult(game: GameState, p: PlayerState): FinalResult {
   const last = p.history[p.history.length - 1];
   const realNetWorth = last?.realNetWorth ?? 0;
-  const averageHappiness =
-    p.history.length > 0
-      ? p.history.reduce((s, r) => s + r.happiness, 0) / p.history.length
-      : p.happiness;
+  const averageHappiness = averageHappinessOf(p);
   const fiAge = financialIndependenceAge(p);
-  const fiBonus = fiAge === null ? 0 : (game.config.endAge - fiAge) * 30;
-  const score = Math.round(realNetWorth / 100_000 + averageHappiness * 10 + fiBonus);
+  const breakdown = scoreBreakdown(game, p);
   return {
     playerId: p.id,
     name: p.name,
@@ -55,7 +87,7 @@ export function finalResult(game: GameState, p: PlayerState): FinalResult {
     investmentProfit: investmentProfit(p.portfolio) + p.stats.speculationGain,
     interestPaid: p.stats.interestPaid,
     taxPaid: p.stats.taxPaid,
-    score,
+    score: breakdown.score,
   };
 }
 

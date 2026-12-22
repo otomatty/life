@@ -12,12 +12,14 @@ import {
   type GameState,
   investmentProfit,
   man,
+  nisaRoom,
   playGame,
   Rng,
   RULES_2026,
   SQUARE_KINDS,
   STAGES,
   STRATEGIES,
+  scoreBreakdown,
 } from "../src/index";
 
 function newGame(seed = 1): GameState {
@@ -176,6 +178,66 @@ describe("ゲームの進行", () => {
     expect(a?.history.map((r) => r.regime)).toEqual(b?.history.map((r) => r.regime) ?? []);
     if (!a) throw new Error("プレイヤーAがいません");
     expect(finalResult(g, a).score).toBeGreaterThan(0);
+  });
+
+  test("年が変わると、計画の時点でNISAの年間枠が全部戻る", () => {
+    let g = newGame(31);
+    const p = g.players[0];
+    if (!p) throw new Error("プレイヤーがいません");
+    p.cash = man(200);
+    p.plan.useNisa = true;
+    g = { ...g, players: [p] };
+    g = applyAction(g, {
+      type: "trade",
+      playerId: "a",
+      trades: [{ side: "buy", account: "tsumitate", asset: "worldIndex", amount: man(120) }],
+    });
+    expect(nisaRoom(g.players[0]?.portfolio ?? p.portfolio, RULES_2026).tsumitate).toBe(0);
+    g = applyAction(g, { type: "endYear" });
+    expect(g.yearIndex).toBe(1);
+    expect(g.finished).toBe(false);
+    const room = nisaRoom(g.players[0]?.portfolio ?? p.portfolio, RULES_2026);
+    expect(room.tsumitate).toBe(man(120));
+    expect(room.growth).toBe(man(240));
+  });
+
+  test("前の年に売った分の生涯枠は、年が変わると戻る", () => {
+    let g = newGame(32);
+    const p = g.players[0];
+    if (!p) throw new Error("プレイヤーがいません");
+    p.cash = man(200);
+    p.plan.useNisa = true;
+    g = { ...g, players: [p] };
+    g = applyAction(g, {
+      type: "trade",
+      playerId: "a",
+      trades: [{ side: "buy", account: "growth", asset: "worldIndex", amount: man(100) }],
+    });
+    g = applyAction(g, {
+      type: "trade",
+      playerId: "a",
+      trades: [{ side: "sell", account: "growth", asset: "worldIndex", amount: man(100) }],
+    });
+    const sold = g.players[0];
+    if (!sold) throw new Error("プレイヤーがいません");
+    expect(nisaRoom(sold.portfolio, RULES_2026).lifetime).toBe(man(1700));
+    g = applyAction(g, { type: "endYear" });
+    const next = g.players[0];
+    if (!next) throw new Error("プレイヤーがいません");
+    expect(nisaRoom(next.portfolio, RULES_2026).lifetime).toBe(man(1800));
+  });
+
+  test("点数の内訳の合計を四捨五入すると score と一致する", () => {
+    const g = playGame(12, [{ id: "a", strategy: "steady" }]);
+    const a = g.players.find((p) => p.id === "a");
+    if (!a) throw new Error("プレイヤーAがいません");
+    const breakdown = scoreBreakdown(g, a);
+    const result = finalResult(g, a);
+    expect(Math.round(breakdown.wealth + breakdown.happiness + breakdown.independence)).toBe(
+      breakdown.score,
+    );
+    expect(breakdown.score).toBe(result.score);
+    expect(breakdown.wealth + breakdown.happiness + breakdown.independence).toBeGreaterThan(0);
   });
 });
 

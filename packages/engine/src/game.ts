@@ -14,7 +14,7 @@ import {
   stageOf,
   type YearPlan,
 } from "./player";
-import { type Account, buy, type InvestAssetId, sell } from "./portfolio";
+import { type Account, buy, type InvestAssetId, rollNisaYear, sell } from "./portfolio";
 import { deriveSeed, Rng } from "./rng";
 import { RULES_2026, type Rules } from "./rules";
 import { settleYear } from "./year";
@@ -296,6 +296,8 @@ export function applyAction(state: GameState, action: GameAction): GameState {
         game.finished = true;
       } else {
         for (const p of game.players) {
+          // 次の年の計画・手動の売買・イベントより前に、年間枠を切り替える。
+          rollNisaYear(p.portfolio, game.yearIndex);
           const stage = stageOf(p.age);
           const pos = game.positions[p.id];
           if (pos && pos.stage !== stage) {

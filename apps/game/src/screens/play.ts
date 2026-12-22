@@ -16,6 +16,8 @@ export interface PlayContext {
   onChoose: (choiceId: string) => void;
   onSettle: () => void;
   onAnimationDone: () => void;
+  onOpenJob: (plan: Partial<YearPlan>) => void;
+  onOpenTrade: (plan: Partial<YearPlan>) => void;
 }
 
 function screenTitle(ctx: PlayContext): string {
@@ -37,7 +39,9 @@ function boardModel(ctx: PlayContext): BoardModel {
     if (!player) continue;
     const position = ctx.session.game.positions[player.id];
     if (!position || position.stage !== stage) continue;
-    pieces.push({ id: player.id, name: player.name, position, colorIndex: index });
+    const piece: BoardPiece = { id: player.id, name: player.name, position, colorIndex: index };
+    if (player.id !== HUMAN_ID) piece.mark = String(index);
+    pieces.push(piece);
   }
   const dice = ctx.session.game.lastRoll[HUMAN_ID];
   return {
@@ -55,8 +59,9 @@ export function renderPlay(root: HTMLElement, ctx: PlayContext): void {
     panel.append(h("p", {}, "マスを1つずつ進んでいます。終わるまで待ってください。"));
   } else {
     const phase = phaseOf(ctx.session);
-    if (phase === "plan") renderPlan(panel, ctx.session, ctx.onRoll);
-    else if (phase === "event") renderEvent(panel, ctx.session, ctx.onChoose);
+    if (phase === "plan") {
+      renderPlan(panel, ctx.session, ctx.onRoll, ctx.onOpenJob, ctx.onOpenTrade);
+    } else if (phase === "event") renderEvent(panel, ctx.session, ctx.onChoose);
     else if (phase === "result") renderResult(panel, ctx.session, ctx.cashDelta, ctx.onSettle);
   }
   const mount = h("div", { class: "board-mount" });

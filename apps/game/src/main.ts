@@ -1,15 +1,18 @@
-import { GameError, type Lane, type YearPlan } from "@life/engine";
+import { GameError, type Lane, type Trade, type YearPlan } from "@life/engine";
 import "./style.css";
 import { clearSession, loadSession, saveSession } from "./save";
 import type { BoardAnimation } from "./screens/board";
-import { renderFinished } from "./screens/finished";
+import { cancelFinishedWork, renderFinished } from "./screens/finished";
+import { renderJobChange } from "./screens/job";
 import { renderPlay } from "./screens/play";
 import { resultAnnouncement } from "./screens/result";
 import { renderSettlement, settlementAnnouncement } from "./screens/settlement";
 import { renderStart } from "./screens/start";
+import { renderTrade } from "./screens/trade";
 import {
   act,
   finishYear,
+  followSession,
   HUMAN_ID,
   phaseOf,
   type Session,
@@ -17,7 +20,7 @@ import {
   startSession,
 } from "./session";
 
-type Mode = "start" | "play" | "settlement" | "finished";
+type Mode = "start" | "play" | "settlement" | "finished" | "job" | "trade";
 
 const app = document.querySelector("#app");
 const live = document.querySelector("#live");
@@ -76,8 +79,32 @@ function showError(error: unknown): void {
   showNotice(error instanceof GameError ? error.message : "操作できませんでした");
 }
 
+function clearTransientNotice(): void {
+  if (!(notice instanceof HTMLElement)) return;
+  if (saveWarned) {
+    showNotice("この端末には保存できない");
+    return;
+  }
+  notice.hidden = true;
+  notice.textContent = "";
+}
+
+function applyPlan(plan: Partial<YearPlan>): boolean {
+  if (!session) return false;
+  try {
+    session = act(session, { type: "setPlan", playerId: HUMAN_ID, plan });
+    persist(session);
+    return true;
+  } catch (error) {
+    showError(error);
+    return false;
+  }
+}
+
 function show(): void {
   if (!(app instanceof HTMLElement)) return;
+  cancelFinishedWork();
+  clearTransientNotice();
   app.replaceChildren();
   const current = session;
   if (mode === "start" || !current) {
@@ -104,6 +131,38 @@ function show(): void {
         show();
       },
     );
+  } else if (mode === "job") {
+    const live = followSession(session ?? current);
+    renderJobChange(
+      app,
+      live.get(),
+      () => {
+        mode = "play";
+        show();
+      },
+      (jobId) => {
+        session = live.apply({ type: "changeJob", playerId: HUMAN_ID, jobId });
+        persist(session);
+        mode = "play";
+        show();
+      },
+    );
+  } else if (mode === "trade") {
+    const live = followSession(session ?? current);
+    renderTrade(
+      app,
+      live.get(),
+      () => {
+        mode = "play";
+        show();
+      },
+      (trade: Trade) => {
+        const next = live.apply({ type: "trade", playerId: HUMAN_ID, trades: [trade] });
+        session = next;
+        persist(session);
+        return next;
+      },
+    );
   } else if (mode === "settlement") {
     renderSettlement(app, current, () => {
       mode = phaseOf(current) === "finished" ? "finished" : "play";
@@ -127,6 +186,16 @@ function show(): void {
       onChoose: (choiceId) => choose(choiceId),
       onSettle: () => settle(),
       onAnimationDone: () => finishAnimation(),
+      onOpenJob: (plan) => {
+        if (!applyPlan(plan)) return;
+        mode = "job";
+        show();
+      },
+      onOpenTrade: (plan) => {
+        if (!applyPlan(plan)) return;
+        mode = "trade";
+        show();
+      },
     });
   }
   focusTop();

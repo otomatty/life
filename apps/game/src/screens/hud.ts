@@ -26,18 +26,21 @@ export function renderHud(session: Session): HTMLElement {
   const you = humanPlayer(session);
   const section = h("section", { class: "hud", ariaLabel: "いまのようす" });
   const money = h("dl", { class: "hud-money" });
-  const rows: [string, string][] = [
-    ["年齢", `${you.age}歳`],
-    ["年代", STAGE_LABEL[stageOf(you.age)]],
-    ["現金", formatYen(you.cash)],
-    ["金融資産", formatYen(totalFinancialAssets(you.portfolio))],
-    ["借金", formatYen(totalDebt(you))],
-    ["純資産", formatYen(netWorth(you))],
-    ["職業", careerLabel(session)],
-    ["幸福度", String(you.happiness)],
+  const rows: [string, string, string][] = [
+    ["年齢", `${you.age}歳`, ""],
+    ["幸福度", String(you.happiness), ""],
+    ["年代", STAGE_LABEL[stageOf(you.age)], "hud-stage"],
+    ["現金", formatYen(you.cash), ""],
+    ["金融資産", formatYen(totalFinancialAssets(you.portfolio)), ""],
+    ["借金", formatYen(totalDebt(you)), ""],
+    ["純資産", formatYen(netWorth(you)), ""],
+    ["職業", careerLabel(session), "hud-job"],
   ];
-  for (const [term, value] of rows) {
-    money.append(h("dt", {}, term), h("dd", {}, value));
+  for (const [term, value, extra] of rows) {
+    money.append(
+      h("dt", extra ? { class: extra } : {}, term),
+      h("dd", extra ? { class: extra } : {}, value),
+    );
   }
   section.append(money);
   if (session.game.players.length > 1) {
