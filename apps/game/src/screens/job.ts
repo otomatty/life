@@ -152,7 +152,7 @@ export function renderJobChange(
       root.append(
         h(
           "div",
-          { class: "action-bar" },
+          { class: "action-bar action-row" },
           h(
             "button",
             {
