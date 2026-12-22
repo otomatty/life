@@ -1,126 +1,202 @@
+import { GameError, type Lane, type YearPlan } from "@life/engine";
+import "./style.css";
+import { clearSession, loadSession, saveSession } from "./save";
+import type { BoardAnimation } from "./screens/board";
+import { renderFinished } from "./screens/finished";
+import { renderPlay } from "./screens/play";
+import { resultAnnouncement } from "./screens/result";
+import { renderSettlement, settlementAnnouncement } from "./screens/settlement";
+import { renderStart } from "./screens/start";
 import {
-  finalResult,
-  formatYen,
-  JOB_KIND_LABEL,
-  JOB_LIST,
-  JOB_RISK_LABEL,
-  jobById,
-  levelOf,
-  playGame,
-  STRATEGIES,
-} from "@life/engine";
+  act,
+  finishYear,
+  HUMAN_ID,
+  phaseOf,
+  type Session,
+  type Setup,
+  startSession,
+} from "./session";
 
-/** 計算エンジンの確認画面。盤面（HD-2D風）とシーンのイラストは次の段階で載せる。 */
+type Mode = "start" | "play" | "settlement" | "finished";
 
-function table(headers: readonly string[], rows: readonly (readonly string[])[]): HTMLTableElement {
-  const element = document.createElement("table");
-  const head = element.createTHead().insertRow();
-  for (const text of headers) {
-    const th = document.createElement("th");
-    th.textContent = text;
-    head.append(th);
+const app = document.querySelector("#app");
+const live = document.querySelector("#live");
+const notice = document.querySelector("#notice");
+
+let session: Session | null = null;
+let mode: Mode = "start";
+let cashDelta: number | null = null;
+let animation: BoardAnimation | null = null;
+let saveWarned = false;
+
+function browserStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
   }
-  const body = element.createTBody();
-  for (const cells of rows) {
-    const tr = body.insertRow();
-    for (const text of cells) tr.insertCell().textContent = text;
+}
+
+function showNotice(text: string): void {
+  if (!(notice instanceof HTMLElement)) return;
+  notice.hidden = false;
+  notice.textContent = text;
+}
+
+function warnSaveOnce(): void {
+  if (saveWarned) return;
+  saveWarned = true;
+  showNotice("この端末には保存できない");
+}
+
+function persist(next: Session): void {
+  const store = browserStorage();
+  if (!store || !saveSession(store, next)) warnSaveOnce();
+}
+
+function announce(text: string): void {
+  if (!(live instanceof HTMLElement)) return;
+  live.textContent = "";
+  window.setTimeout(() => {
+    live.textContent = text;
+  }, 50);
+}
+
+function focusTop(): void {
+  if (!(app instanceof HTMLElement)) return;
+  const heading = app.querySelector("h1");
+  if (heading instanceof HTMLElement) {
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
   }
-  return element;
+  window.scrollTo(0, 0);
 }
 
-function heading(text: string): HTMLHeadingElement {
-  const h = document.createElement("h2");
-  h.textContent = text;
-  return h;
+function showError(error: unknown): void {
+  showNotice(error instanceof GameError ? error.message : "操作できませんでした");
 }
 
-function note(text: string): HTMLParagraphElement {
-  const p = document.createElement("p");
-  p.className = "note";
-  p.textContent = text;
-  return p;
+function show(): void {
+  if (!(app instanceof HTMLElement)) return;
+  app.replaceChildren();
+  const current = session;
+  if (mode === "start" || !current) {
+    const store = browserStorage();
+    if (!store) warnSaveOnce();
+    renderStart(
+      app,
+      store ? loadSession(store) : null,
+      (loaded) => {
+        session = loaded;
+        cashDelta = null;
+        animation = null;
+        mode = phaseOf(loaded) === "finished" ? "finished" : "play";
+        show();
+      },
+      (setup: Setup) => {
+        const store = browserStorage();
+        if (store) clearSession(store);
+        session = startSession(setup);
+        persist(session);
+        cashDelta = null;
+        animation = null;
+        mode = "play";
+        show();
+      },
+    );
+  } else if (mode === "settlement") {
+    renderSettlement(app, current, () => {
+      mode = phaseOf(current) === "finished" ? "finished" : "play";
+      show();
+    });
+    announce(settlementAnnouncement(current));
+  } else if (mode === "finished" || phaseOf(current) === "finished") {
+    mode = "finished";
+    renderFinished(app, current, () => {
+      session = null;
+      mode = "start";
+      show();
+    });
+  } else {
+    renderPlay(app, {
+      session: current,
+      animating: animation !== null,
+      animation,
+      cashDelta,
+      onRoll: (plan, lane) => roll(plan, lane),
+      onChoose: (choiceId) => choose(choiceId),
+      onSettle: () => settle(),
+      onAnimationDone: () => finishAnimation(),
+    });
+  }
+  focusTop();
 }
 
-function strategyRows(seed: number): string[][] {
-  return Object.values(STRATEGIES).map((s) => {
-    const game = playGame(seed, [{ id: s.id, strategy: s.id }]);
-    const player = game.players[0];
-    if (!player) throw new Error("プレイヤーがいません");
-    const result = finalResult(game, player);
-    return [
-      s.label,
-      formatYen(result.realNetWorth),
-      formatYen(result.investmentProfit),
-      result.averageHappiness.toFixed(1),
-      result.financialIndependenceAge === null ? "—" : `${result.financialIndependenceAge}歳`,
-      formatYen(result.scamLoss),
-    ];
-  });
+function roll(plan: Partial<YearPlan>, lane: Lane | undefined): void {
+  if (!session || animation) return;
+  const from = session.game.positions[HUMAN_ID];
+  if (!from) return;
+  try {
+    let next = act(session, { type: "setPlan", playerId: HUMAN_ID, plan });
+    next = act(next, {
+      type: "roll",
+      playerId: HUMAN_ID,
+      ...(lane ? { lane } : {}),
+    });
+    session = next;
+    persist(session);
+  } catch (error) {
+    showError(error);
+    return;
+  }
+  const steps = session.game.lastRoll[HUMAN_ID];
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!reduce && steps !== undefined && steps > 0) {
+    animation = { pieceId: HUMAN_ID, from, steps, lane: lane ?? from.lane };
+    show();
+    return;
+  }
+  animation = null;
+  show();
+  if (phaseOf(session) === "result") announce(resultAnnouncement(session, null));
 }
 
-function jobRows(seed: number): string[][] {
-  return JOB_LIST.map((job) => {
-    const game = playGame(seed, [{ id: "p", strategy: "steady", jobId: job.id }]);
-    const player = game.players[0];
-    if (!player) throw new Error("プレイヤーがいません");
-    const result = finalResult(game, player);
-    // その職業でいちばん高かったレベルと年収（途中で職業が変わる場合は最初の職業の分）
-    const years = player.history.filter((h) => h.jobId === job.id);
-    const best = years.reduce((top, h) => Math.max(top, h.jobLevel), 1);
-    const peak = years.reduce((top, h) => Math.max(top, h.gross), 0);
-    return [
-      job.name,
-      JOB_KIND_LABEL[job.kind],
-      JOB_RISK_LABEL[job.risk],
-      `Lv${best} ${levelOf(jobById(job.id), best).title}`,
-      formatYen(peak),
-      formatYen(result.realNetWorth),
-      result.averageHappiness.toFixed(1),
-    ];
-  });
+function finishAnimation(): void {
+  animation = null;
+  show();
+  if (session && phaseOf(session) === "result") announce(resultAnnouncement(session, null));
 }
 
-function render(root: HTMLElement, seed: number): void {
-  const controls = document.createElement("p");
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = "別の景気で試す";
-  button.addEventListener("click", () => render(root, seed + 1));
-  controls.append(`景気の種: ${seed}　`, button);
-
-  root.replaceChildren(
-    controls,
-    heading("生き方ごとの結果（大学卒の会社員）"),
-    table(
-      [
-        "生き方",
-        "70歳の純資産（実質）",
-        "運用の損益（名目）",
-        "平均の幸福度",
-        "経済的自立",
-        "詐欺の被害",
-      ],
-      strategyRows(seed),
-    ),
-    ...Object.values(STRATEGIES).map((s) => note(`${s.label}：${s.description}`)),
-    heading(`職業ごとの結果（コツコツ積立・${JOB_LIST.length}種類）`),
-    note(
-      "年収や昇進の早さはゲーム用の目安で、実際の平均年収ではありません。同じ職業でも、景気や運で結果は大きく変わります。",
-    ),
-    table(
-      [
-        "職業",
-        "働き方",
-        "リスク",
-        "いちばん高かったレベル",
-        "最高の年収（名目）",
-        "70歳の純資産（実質）",
-        "平均の幸福度",
-      ],
-      jobRows(seed),
-    ),
-  );
+function choose(choiceId: string): void {
+  if (!session || animation) return;
+  const before = session.game.players.find((player) => player.id === HUMAN_ID)?.cash ?? 0;
+  try {
+    session = act(session, { type: "choose", playerId: HUMAN_ID, choiceId });
+  } catch (error) {
+    showError(error);
+    return;
+  }
+  const after = session.game.players.find((player) => player.id === HUMAN_ID)?.cash ?? before;
+  cashDelta = after - before;
+  persist(session);
+  show();
+  announce(resultAnnouncement(session, cashDelta));
 }
 
-const root = document.getElementById("app");
-if (root) render(root, 1);
+function settle(): void {
+  if (!session || animation) return;
+  try {
+    session = finishYear(session);
+  } catch (error) {
+    showError(error);
+    return;
+  }
+  cashDelta = null;
+  animation = null;
+  persist(session);
+  mode = "settlement";
+  show();
+}
+
+if (!browserStorage()) warnSaveOnce();
+show();
