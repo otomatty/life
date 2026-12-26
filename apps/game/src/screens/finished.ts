@@ -1,6 +1,8 @@
 import {
+  BASE_HAPPINESS,
   findEvent,
   formatYen,
+  happinessTotals,
   REGIME_LABEL,
   ranking,
   scoreBreakdown,
@@ -16,6 +18,8 @@ import {
 } from "../compare";
 import { h } from "../dom";
 import { HUMAN_ID, humanPlayer, type Session } from "../session";
+import { happinessBreakdown } from "../text";
+import { renderHappinessTable } from "./settlement";
 import { type ChartSeries, type ChartYear, regimeOf, renderWealthChart } from "./wealth-chart";
 
 let compareRun = 0;
@@ -49,6 +53,8 @@ export function renderFinished(root: HTMLElement, session: Session, onTitle: () 
   const youRank = ranks.findIndex((row) => row.playerId === HUMAN_ID) + 1;
   const breakdown = scoreBreakdown(session.game, you);
   const result = ranks.find((row) => row.playerId === HUMAN_ID);
+  const happiness = happinessBreakdown(you.happiness, happinessTotals(you));
+  const happinessTitle = "一生で幸福度を動かしたもの";
 
   root.append(h("h1", {}, "70歳の結果"));
   root.append(
@@ -81,6 +87,17 @@ export function renderFinished(root: HTMLElement, session: Session, onTitle: () 
       "p",
       { class: "note" },
       "内訳を足して四捨五入すると、合計の点数になります。資産だけでなく、幸福度と、生活費の25年分の金融資産に届いた早さも見ています。",
+    ),
+    h(
+      "details",
+      { class: "fold" },
+      h("summary", {}, happinessTitle),
+      h(
+        "p",
+        { class: "note" },
+        `はじめの${BASE_HAPPINESS}から、70歳の${happiness.current}になるまでに動いた分です。点数には、毎年の幸福度の平均を使います。`,
+      ),
+      renderHappinessTable(happiness, happinessTitle),
     ),
   );
 

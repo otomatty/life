@@ -4,6 +4,7 @@ import {
   findEvent,
   findJob,
   type GameState,
+  HAPPINESS_FACTORS,
   INVEST_ASSET_IDS,
   isPensionStartAge,
   LANES,
@@ -247,12 +248,28 @@ function isReport(value: unknown): boolean {
   ];
   if (!hasAll(value, numbers, isFiniteNumber)) return false;
   return (
-    isString(value["regime"]) && isJobId(value["jobId"]) && isArrayOf(value["notes"], isString)
+    isString(value["regime"]) &&
+    isJobId(value["jobId"]) &&
+    isArrayOf(value["notes"], isString) &&
+    isArrayOf(
+      value["happinessFactors"],
+      (factor) =>
+        isRecord(factor) &&
+        isOneOf(factor["id"], HAPPINESS_FACTORS) &&
+        isFiniteNumber(factor["amount"]),
+    )
   );
 }
 
 function isPlayer(value: unknown): value is { id: string } {
-  const numbers: (keyof PlayerState)[] = ["age", "cash", "lifestyle", "happiness", "nextLoanId"];
+  const numbers: (keyof PlayerState)[] = [
+    "age",
+    "cash",
+    "lifestyle",
+    "happiness",
+    "happinessFromEvents",
+    "nextLoanId",
+  ];
   if (!hasAll(value, numbers, isFiniteNumber)) return false;
   return (
     isString(value["id"]) &&

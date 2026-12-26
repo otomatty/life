@@ -2,10 +2,12 @@ import { describe, expect, test } from "bun:test";
 import {
   ALL_EVENTS,
   addFlag,
+  addLoan,
   annualExpenses,
   applyAction,
   applyEffects,
   availableChoices,
+  BASE_HAPPINESS,
   createGame,
   createPlayer,
   currentMarket,
@@ -18,6 +20,8 @@ import {
   findJob,
   GameError,
   type GameState,
+  HAPPINESS_FACTORS,
+  happinessTotals,
   investmentProfit,
   JOB_LIST,
   MAX_JOB_LEVEL,
@@ -315,6 +319,105 @@ describe("ゲームの進行", () => {
     );
     expect(breakdown.score).toBe(result.score);
     expect(breakdown.wealth + breakdown.happiness + breakdown.independence).toBeGreaterThan(0);
+  });
+});
+
+describe("幸福度の内訳", () => {
+  test.each([1, 11, 31])("5つの方針で、毎年と一生の合計が幸福度の差に合う（種%d）", (seed) => {
+    for (const strategy of Object.keys(STRATEGIES)) {
+      const g = playGame(seed, [{ id: "a", strategy }]);
+      const p = g.players[0];
+      if (!p) throw new Error("プレイヤーがいません");
+      let previous = BASE_HAPPINESS;
+      expect(p.history.at(-1)?.age).toBe(70);
+      for (const report of p.history) {
+        const sum = report.happinessFactors.reduce((total, factor) => total + factor.amount, 0);
+        expect(sum).toBeCloseTo(report.happiness - previous, 10);
+        const ids = report.happinessFactors.map(({ id }) => id);
+        expect(ids).toEqual(HAPPINESS_FACTORS.filter((id) => ids.includes(id)));
+        expect(report.happinessFactors.every(({ amount }) => amount !== 0)).toBe(true);
+        previous = report.happiness;
+      }
+      const totals = happinessTotals(p);
+      expect(totals.every(({ amount }) => amount !== 0)).toBe(true);
+      expect(totals.reduce((sum, { amount }) => sum + amount, 0)).toBeCloseTo(
+        p.happiness - BASE_HAPPINESS,
+        10,
+      );
+    }
+  });
+
+  test("年末の幸福度に小数を残し、5%戻る分も記録する", () => {
+    const g = newGame();
+    const p = g.players[0];
+    if (!p) throw new Error("プレイヤーがいません");
+    p.cash = man(500);
+    p.plan.living = "comfortable";
+    const report = applyAction(g, { type: "endYear" }).players[0]?.history[0];
+    expect(report?.happiness).toBeCloseTo(51.9, 10);
+    expect(report?.happinessFactors).toEqual([
+      { id: "living", amount: 1 },
+      { id: "savings", amount: 1 },
+      { id: "drift", amount: -0.1 },
+    ]);
+  });
+
+  test.each([
+    [1, 100],
+    [-1, 0],
+  ])("出来事の内訳には実際に動いた分だけを入れる（方向%d、上限・下限%d）", (sign, bound) => {
+    const g = newGame();
+    const p = g.players[0];
+    if (!p) throw new Error("プレイヤーがいません");
+    const ctx = { ...eventContext(g), rng: new Rng(1) };
+    applyEffects(p, [{ type: "happiness", amount: 47.5 * sign }], ctx);
+    applyEffects(p, [{ type: "happiness", amount: 10 * sign }], ctx);
+    expect(p.happiness).toBe(bound);
+    expect(p.happinessFromEvents).toBe(bound - BASE_HAPPINESS);
+
+    const settled = applyAction(g, { type: "endYear" }).players[0];
+    expect(settled?.history[0]?.happinessFactors[0]).toEqual({
+      id: "event",
+      amount: bound - BASE_HAPPINESS,
+    });
+    expect(settled?.happinessFromEvents).toBe(0);
+  });
+
+  test("節約、学び、リボ払いの重さをそれぞれ記録する", () => {
+    const g = newGame();
+    const p = g.players[0];
+    if (!p) throw new Error("プレイヤーがいません");
+    p.plan.living = "frugal";
+    p.plan.study = "serious";
+    addLoan(p, {
+      kind: "revolving",
+      balance: man(40),
+      rateType: "fixed",
+      rate: 0.15,
+      yearsLeft: 0,
+    });
+    const factors = applyAction(g, { type: "endYear" }).players[0]?.history[0]?.happinessFactors;
+    expect(factors).toContainEqual({ id: "living", amount: -1 });
+    expect(factors).toContainEqual({ id: "study", amount: -1 });
+    expect(factors).toContainEqual({ id: "revolving", amount: -3 });
+  });
+
+  test("債務整理と切り詰めで幸福度が0を下回ると、切れた分も記録する", () => {
+    const g = newGame();
+    const p = g.players[0];
+    if (!p) throw new Error("プレイヤーがいません");
+    p.lifestyle = man(800);
+    applyEffects(p, [{ type: "happiness", amount: -100 }], { ...eventContext(g), rng: new Rng(1) });
+    const report = applyAction(g, { type: "endYear" }).players[0]?.history[0];
+    expect(report?.happiness).toBe(0);
+    expect(report?.happinessFactors).toEqual([
+      { id: "event", amount: -50 },
+      { id: "shortage", amount: -2 },
+      { id: "restructured", amount: -15 },
+      { id: "squeezed", amount: -1 },
+      { id: "drift", amount: expect.closeTo(3.4, 10) },
+      { id: "limit", amount: expect.closeTo(14.6, 10) },
+    ]);
   });
 });
 

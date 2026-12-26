@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { availableChoices } from "@life/engine";
+import { applyEffects, availableChoices, eventContext, Rng } from "@life/engine";
 import { clearSession, loadSession, SAVE_KEY, saveSession } from "../src/save";
 import { act, finishYear, HUMAN_ID, phaseOf, type Session, startSession } from "../src/session";
 
@@ -92,11 +92,18 @@ describe("save", () => {
   test("保存して読み込むと、続きが同じ結果になる", () => {
     let original = playYear(sample());
     original = playYear(original);
+    const player = original.game.players[0];
+    if (!player) throw new Error("プレイヤーがいません");
+    applyEffects(player, [{ type: "happiness", amount: 1.25 }], {
+      ...eventContext(original.game),
+      rng: new Rng(1),
+    });
     const storage = new MemoryStorage();
     expect(saveSession(storage, original)).toBe(true);
     const loaded = loadSession(storage);
     if (loaded === null) throw new Error("セーブを読めません");
     expect(JSON.stringify(loaded.game)).toBe(JSON.stringify(original.game));
+    expect(loaded.game.players[0]?.happinessFromEvents).toBe(1.25);
     const left = playYear(original);
     const right = playYear(loaded);
     expect(JSON.stringify(right.game)).toBe(JSON.stringify(left.game));
@@ -191,7 +198,13 @@ describe("save", () => {
       ["players.0.streams", undefined],
       ["players.0.loans", [null]],
       ["players.0.flags", [1]],
+      ["players.0.happinessFromEvents", undefined],
+      ["players.0.happinessFromEvents", "1"],
       ["players.0.history.0", {}],
+      ["players.0.history.0.happinessFactors", undefined],
+      ["players.0.history.0.happinessFactors", [{ id: "unknown", amount: 1 }]],
+      ["players.0.history.0.happinessFactors", [{ id: "event" }]],
+      ["players.0.history.0.happinessFactors", [{ id: "event", amount: "1" }]],
       ["players.0.family.childAges", ["3"]],
       ["market.0", null],
       ["resolved", [{ eventId: 1 }]],
@@ -219,6 +232,20 @@ describe("save", () => {
     p.age = 60;
     p.career.pensionDeferredAges = [60];
     saveSession(storage, session);
+    expect(loadSession(storage)).toBeNull();
+  });
+
+  test("幸福度の内訳に有限でない数があるセーブは読み込まない", () => {
+    const session = playYear(sample());
+    const report = session.game.players[0]?.history[0];
+    if (!report) throw new Error("決算の記録がありません");
+    report.happinessFactors = [{ id: "event", amount: 123.456 }];
+    const storage = new MemoryStorage();
+    expect(saveSession(storage, session)).toBe(true);
+    const saved = storage.getItem(SAVE_KEY);
+    if (!saved) throw new Error("セーブがありません");
+    expect(loadSession(storage)).not.toBeNull();
+    storage.setItem(SAVE_KEY, saved.replace('"amount":123.456', '"amount":1e400'));
     expect(loadSession(storage)).toBeNull();
   });
 

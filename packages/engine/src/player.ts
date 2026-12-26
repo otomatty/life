@@ -1,3 +1,4 @@
+import { BASE_HAPPINESS } from "./costs";
 import {
   DEFAULT_JOB_ID,
   type Education,
@@ -156,6 +157,40 @@ export interface PlayerStats {
   speculationGain: Yen;
 }
 
+export const HAPPINESS_FACTORS = [
+  "event",
+  "living",
+  "job",
+  "study",
+  "savings",
+  "shortage",
+  "revolving",
+  "restructured",
+  "squeezed",
+  "drift",
+  "limit",
+] as const;
+export type HappinessFactorId = (typeof HAPPINESS_FACTORS)[number];
+
+export const HAPPINESS_FACTOR_LABEL: Record<HappinessFactorId, string> = {
+  event: "出来事",
+  living: "暮らしの水準",
+  job: "仕事のやりがいと負担",
+  study: "学びの負担",
+  savings: "生活費6か月分の蓄え",
+  shortage: "蓄えが1か月分より少ない",
+  revolving: "リボ払い",
+  restructured: "債務整理",
+  squeezed: "暮らしの切り詰め",
+  drift: "時間がたって、ふだんの気持ちに戻る",
+  limit: "0〜100の範囲におさめる",
+};
+
+export interface HappinessFactor {
+  id: HappinessFactorId;
+  amount: number;
+}
+
 export interface YearReport {
   yearIndex: number;
   age: number;
@@ -176,6 +211,7 @@ export interface YearReport {
   /** その年の生活水準（住居費・教育費などを除く生活費。開始時点の物価） */
   lifestyle: Yen;
   happiness: number;
+  happinessFactors: HappinessFactor[];
   /** その年の職業・レベル・額面年収（年収はその年のブレを含む） */
   jobId: string;
   jobLevel: number;
@@ -203,6 +239,8 @@ export interface PlayerState {
   streams: Stream[];
   /** 0〜100 */
   happiness: number;
+  /** 前の決算から、出来事で実際に動いた幸福度の合計。 */
+  happinessFromEvents: number;
   plan: YearPlan;
   flags: string[];
   /** 選択の結果として読んだ解説のID */
@@ -281,7 +319,8 @@ export function createPlayer(options: CreatePlayerOptions): PlayerState {
     },
     lifestyle: 0,
     streams: [],
-    happiness: 50,
+    happiness: BASE_HAPPINESS,
+    happinessFromEvents: 0,
     plan: defaultPlan(),
     flags: [],
     lessons: [],

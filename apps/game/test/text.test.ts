@@ -15,8 +15,70 @@ import {
   chanceText,
   chanceViews,
   formatFactor,
+  happinessBreakdown,
+  happinessLine,
   outcomesText,
 } from "../src/text";
+
+describe("幸福度の内訳の表示", () => {
+  test("前後の幸福度を先に丸め、ほかの行を足した残りを気持ちが戻る分にする", () => {
+    const view = happinessBreakdown(
+      58.36,
+      [
+        { id: "event", amount: 1 },
+        { id: "study", amount: -0.37 },
+        { id: "savings", amount: 0.04 },
+        { id: "drift", amount: -0.15 },
+      ],
+      57.84,
+    );
+    expect(view).toEqual({
+      current: 58.4,
+      change: 0.6,
+      rows: [
+        { label: "出来事", value: "+1" },
+        { label: "学びの負担", value: "−0.4" },
+      ],
+      total: "+0.6",
+    });
+    expect(happinessLine(view, false)).toBe("幸福度は58.4で、前年より0.6上がりました。");
+  });
+
+  test("はじめの年は50との差を使い、丸めた内訳が合計と一致する", () => {
+    const view = happinessBreakdown(49.72, [
+      { id: "event", amount: 0.14 },
+      { id: "living", amount: -0.44 },
+      { id: "drift", amount: 0.02 },
+    ]);
+    expect(view.rows).toEqual([
+      { label: "出来事", value: "+0.1" },
+      { label: "暮らしの水準", value: "−0.4" },
+    ]);
+    expect(view.total).toBe("−0.3");
+    expect(happinessLine(view, true)).toBe("幸福度は49.7で、はじめの50より0.3下がりました。");
+  });
+
+  test("丸めた合計とほかの行に差があれば、気持ちが戻る分の行に出す", () => {
+    const view = happinessBreakdown(50.16, [
+      { id: "event", amount: 0.08 },
+      { id: "living", amount: 0.04 },
+      { id: "limit", amount: 0.04 },
+    ]);
+    expect(view.rows).toEqual([
+      { label: "出来事", value: "+0.1" },
+      { label: "時間がたって、ふだんの気持ちに戻る", value: "+0.1" },
+    ]);
+    expect(view.total).toBe("+0.2");
+  });
+
+  test("表示上変わらないときは0を合計に出し、文はこれまでと同じ", () => {
+    const view = happinessBreakdown(50.04, [{ id: "event", amount: 0.04 }]);
+    expect(view.rows).toEqual([]);
+    expect(view.total).toBe("0");
+    expect(happinessLine(view, true)).toBe("幸福度は50です。");
+    expect(happinessLine(view, false)).toBe("幸福度は50で、前年と変わりません。");
+  });
+});
 
 describe("成功の見込みの表示", () => {
   test("5%未満は「5%未満」", () => {

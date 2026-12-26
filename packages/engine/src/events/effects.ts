@@ -154,9 +154,12 @@ function applyEffect(p: PlayerState, e: Effect, ctx: EffectContext, out: EffectR
     case "cashRatioOfGross":
       p.cash += yen(p.career.gross * e.ratio);
       return;
-    case "happiness":
+    case "happiness": {
+      const before = p.happiness;
       p.happiness = clamp(p.happiness + e.amount, 0, 100);
+      p.happinessFromEvents += p.happiness - before;
       return;
+    }
     case "loan":
       addLoan(p, { ...e.loan, balance: yen(e.loan.balance * scale) });
       p.cash += yen(e.loan.balance * scale);

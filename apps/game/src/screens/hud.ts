@@ -28,7 +28,7 @@ export function renderHud(session: Session): HTMLElement {
   const money = h("dl", { class: "hud-money" });
   const rows: [string, string, string][] = [
     ["年齢", `${you.age}歳`, ""],
-    ["幸福度", String(you.happiness), ""],
+    ["幸福度", String(Math.round(you.happiness)), ""],
     ["年代", STAGE_LABEL[stageOf(you.age)], "hud-stage"],
     ["現金", formatYen(you.cash), ""],
     ["金融資産", formatYen(totalFinancialAssets(you.portfolio)), ""],
