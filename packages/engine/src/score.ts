@@ -79,15 +79,19 @@ export function finalResult(game: GameState, p: PlayerState): FinalResult {
   const averageHappiness = averageHappinessOf(p);
   const fiAge = financialIndependenceAge(p);
   const breakdown = scoreBreakdown(game, p);
+  const priceIndex = last ? (game.market[last.yearIndex]?.priceIndex ?? 1) : 1;
   return {
     playerId: p.id,
     name: p.name,
     netWorth: last?.netWorth ?? 0,
     realNetWorth: yen(realNetWorth),
-    realPensionAnnual: estimatePension(
-      p,
-      rulesOf(game),
-      p.career.pensionStartedAt ?? p.plan.pensionStartAge,
+    realPensionAnnual: yen(
+      estimatePension(
+        p,
+        rulesOf(game),
+        p.career.pensionStartedAt ?? p.plan.pensionStartAge,
+        priceIndex,
+      ) / priceIndex,
     ),
     averageHappiness: Math.round(averageHappiness * 10) / 10,
     financialIndependenceAge: fiAge,

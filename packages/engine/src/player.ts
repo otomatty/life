@@ -94,8 +94,8 @@ export interface Career {
   earningsTotal: Yen;
   /** 20〜59歳の間に基礎年金の保険料を納めた月数 */
   pensionPaidMonths: number;
-  /** 学生納付特例で支払いを延ばし、まだ追納していない月数 */
-  pensionDeferredMonths: number;
+  /** 学生納付特例で支払いを延ばし、まだ追納していない年齢（1つで12か月） */
+  pensionDeferredAges: number[];
   /** 20〜59歳の間に基礎年金の保険料が未納だった月数 */
   pensionUnpaidMonths: number;
   /** 最後に未納だった年齢（未納がなければ null） */
@@ -261,7 +261,7 @@ export function createPlayer(options: CreatePlayerOptions): PlayerState {
       employeeMonths: 0,
       earningsTotal: 0,
       pensionPaidMonths: 0,
-      pensionDeferredMonths: 0,
+      pensionDeferredAges: [],
       pensionUnpaidMonths: 0,
       lastUnpaidAge: null,
       // イベントに会わなければ、学生納付特例を申請した扱いにする。

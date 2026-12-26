@@ -4,11 +4,14 @@ import {
   availableChoices,
   basicPension,
   COSTS,
+  catchUpPensionMonths,
   createGame,
   createPlayer,
   currentMarket,
   deferredPensionCost,
+  eligibleEvents,
   estimatePension,
+  eventContext,
   finalResult,
   GameError,
   type GameState,
@@ -92,7 +95,7 @@ test("60歳前の退職後は基礎年金の保険料が未納になる", () => 
 
 test("大学4年間のうち20歳からの24か月は猶予になり、追納しないと基礎年金が満額に届かない", () => {
   const { career } = player(settle(gameAt(18, "university"), 42));
-  expect(career.pensionDeferredMonths).toBe(24);
+  expect(career.pensionDeferredAges).toEqual([20, 21]);
   expect(career.pensionPaidMonths).toBe(456);
   expect(career.pensionUnpaidMonths).toBe(0);
   expect(basicPension(career.pensionPaidMonths, rules)).toBeLessThan(rules.pension.basicFull);
@@ -107,7 +110,7 @@ test("学生が申請を放置した年は未納になり、元の状態は変�
   expect(player(next).career.studentPension).toBe("unpaid");
   const { career } = player(settle(next, 2));
   expect(career.pensionUnpaidMonths).toBe(24);
-  expect(career.pensionDeferredMonths).toBe(0);
+  expect(career.pensionDeferredAges).toEqual([]);
   expect(career.lastUnpaidAge).toBe(21);
 });
 
@@ -126,9 +129,49 @@ test("現金が足りる場合に追納でき、納付済みの月数と年金�
   expect(game).toEqual(original);
   expect(paid.cash).toBe(0);
   expect(paid.career.pensionPaidMonths).toBe(p.career.pensionPaidMonths + 24);
-  expect(paid.career.pensionDeferredMonths).toBe(0);
+  expect(paid.career.pensionDeferredAges).toEqual([]);
   expect(estimatePension(paid, rules, 65)).toBeGreaterThan(estimatePension(p, rules, 65));
   expect(next.resolved.at(-1)?.notes[0]).toContain("年金が1年に約");
+});
+
+test("医師は30歳でも21〜23歳の分を追納でき、33歳では候補から外れる", () => {
+  const game = settle(createGame({ seed: 8 }, [{ id: "a", name: "A", jobId: "doctor" }]), 12);
+  const p = player(game);
+  expect(p.age).toBe(30);
+  expect(p.career.pensionDeferredAges).toEqual([20, 21, 22, 23]);
+  const catchUpAvailable = (state: GameState) =>
+    eligibleEvents(player(state), "risk", eventContext(state), "thirties").some(
+      (event) => event.id === "pension-catch-up",
+    );
+  expect(catchUpAvailable(game)).toBe(true);
+  expect(catchUpAvailable(settle(game, 2))).toBe(true);
+  expect(catchUpAvailable(settle(game, 3))).toBe(false);
+
+  currentMarket(game).priceIndex = 2;
+  p.cash = rules.selfEmployed.nationalPensionAnnual * 3 * 2;
+  game.pending["a"] = { eventId: "pension-catch-up", square: "risk" };
+  const next = applyAction(game, { type: "choose", playerId: "a", choiceId: "pay" });
+  const paid = player(next);
+  expect(paid.cash).toBe(0);
+  expect(paid.career.pensionPaidMonths).toBe(p.career.pensionPaidMonths + 36);
+  expect(paid.career.pensionDeferredAges).toEqual([20]);
+  const increase =
+    basicPension(p.career.pensionPaidMonths + 36, rules) -
+    basicPension(p.career.pensionPaidMonths, rules);
+  expect(next.resolved.at(-1)?.notes[0]).toContain(
+    `年金が1年に約${yen(increase * 1.8).toLocaleString("ja-JP")}円増える（今の物価、税や保険料を引く前）`,
+  );
+});
+
+test("大学4年卒は29歳で20歳と21歳の分、30歳では21歳の分だけを追納できる", () => {
+  const age29 = settle(gameAt(18, "university"), 11);
+  const age30 = settle(age29);
+  expect(player(age29).career.pensionDeferredAges).toEqual([20, 21]);
+  expect(catchUpPensionMonths(player(age29), rules)).toBe(24);
+  expect(catchUpPensionMonths(player(age30), rules)).toBe(12);
+  expect(deferredPensionCost(player(age30), rules, 1)).toBe(
+    rules.selfEmployed.nationalPensionAnnual,
+  );
 });
 
 test("早く始めるとその年に入るが、その後の計画変更で率は変わらない", () => {
@@ -148,7 +191,7 @@ test("早く始めるとその年に入るが、その後の計画変更で率�
     estimatePension(player(next), rules, 60, currentMarket(early).priceIndex),
   );
   expect(finalResult(next, player(next)).realPensionAnnual).toBe(
-    estimatePension(player(next), rules, 60),
+    yen(settlementIncome(next) / currentMarket(early).priceIndex),
   );
 });
 
@@ -157,7 +200,10 @@ test("65歳を過ぎてから始めると実際に始めた年齢の割合で増
   const delayed = settle(plan(game, 66));
   expect(settlementIncome(delayed)).toBe(0);
   expect(finalResult(delayed, player(delayed)).realPensionAnnual).toBe(
-    estimatePension(player(delayed), rules, 66),
+    yen(
+      estimatePension(player(delayed), rules, 66, currentMarket(game).priceIndex) /
+        currentMarket(game).priceIndex,
+    ),
   );
   const normal = settle(game, 2);
   const late = settle(delayed);
@@ -166,6 +212,17 @@ test("65歳を過ぎてから始めると実際に始めた年齢の割合で増
   expect(settlementIncome(late)).toBeCloseTo(settlementIncome(normal) * 1.084, -1);
   const startsNow = settle(pensioner(gameAt(66)));
   expect(player(startsNow).career.pensionStartedAt).toBe(66);
+});
+
+test("物価指数が2なら、実質の年金年額は物価を渡さない見込みの約90%になる", () => {
+  const game = pensioner(gameAt(65));
+  currentMarket(game).priceIndex = 2;
+  const baseline = estimatePension(player(game), rules, 65);
+  expect(finalResult(game, player(game)).realPensionAnnual).toBe(baseline);
+  const next = settle(game);
+  const realPension = finalResult(next, player(next)).realPensionAnnual;
+  expect(realPension).toBe(yen(settlementIncome(next) / 2));
+  expect(realPension).toBeCloseTo(baseline * 0.9, -1);
 });
 
 test("配偶者には64歳まで給料、65歳からは基礎年金と働いた分の厚生年金が入る", () => {
@@ -256,7 +313,7 @@ test("学生納付特例の申請と未納で障害年金の要件が変わる",
 test("直近に未納でも、納付と猶予が合わせて3分の2あれば障害年金の要件を満たす", () => {
   const p = player(gameAt(23));
   p.career.pensionPaidMonths = 12;
-  p.career.pensionDeferredMonths = 12;
+  p.career.pensionDeferredAges = [21];
   p.career.pensionUnpaidMonths = 12;
   p.career.lastUnpaidAge = 22;
   expect(qualifiesForDisabilityPension(p, rules)).toBe(true);

@@ -1,7 +1,7 @@
 import { isSalaried } from "../career";
 import { COSTS } from "../costs";
 import { man } from "../money";
-import { deferredPensionCost } from "../pension";
+import { catchUpPensionMonths, deferredPensionCost } from "../pension";
 import { hasFlag, type PlayerState, type Stage } from "../player";
 import { investedValue } from "../portfolio";
 import { DAILY_EVENTS } from "./daily";
@@ -43,13 +43,10 @@ export const EVENTS: readonly GameEvent[] = [
     title: "猶予していた年金の保険料",
     scene: "pension-catch-up",
     text: "働き始め、学生の間に支払いを先に延ばした年金の保険料を、今から納めるか考えている。",
-    stages: ["start", "twenties"],
+    stages: ["start", "twenties", "thirties"],
     weight: 2,
     once: true,
-    condition: (p, { rules }) =>
-      employed(p) &&
-      p.career.pensionDeferredMonths > 0 &&
-      p.age < rules.pension.contributionStartAge + rules.pension.studentCatchUpYears,
+    condition: (p, { rules }) => employed(p) && catchUpPensionMonths(p, rules) > 0,
     choices: [
       {
         id: "pay",

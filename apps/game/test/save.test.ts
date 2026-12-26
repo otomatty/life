@@ -160,6 +160,7 @@ describe("save", () => {
       return loadSession(storage) !== null;
     };
     expect(loads("finished", false)).toBe(true);
+    expect(loads("players.0.career.pensionDeferredAges", [20])).toBe(true);
     const broken: [string, unknown][] = [
       ["players.0.lessons", undefined],
       ["players.0.plan.allocation.bond", undefined],
@@ -170,8 +171,13 @@ describe("save", () => {
       ["players.0.plan.pensionStartAge", 75.5],
       ["players.0.career.pensionPaidMonths", undefined],
       ["players.0.career.pensionPaidMonths", -12],
-      ["players.0.career.pensionDeferredMonths", undefined],
-      ["players.0.career.pensionDeferredMonths", "24"],
+      ["players.0.career.pensionDeferredAges", undefined],
+      ["players.0.career.pensionDeferredAges", "24"],
+      ["players.0.career.pensionDeferredAges", ["20"]],
+      ["players.0.career.pensionDeferredAges", [19]],
+      ["players.0.career.pensionDeferredAges", [20, 20]],
+      ["players.0.career.pensionDeferredAges", [20.5]],
+      ["players.0.career.pensionDeferredAges", [21]],
       ["players.0.career.pensionUnpaidMonths", undefined],
       ["players.0.career.pensionUnpaidMonths", 481],
       ["players.0.career.lastUnpaidAge", undefined],
@@ -194,6 +200,26 @@ describe("save", () => {
       ["config.rules", "constructor"],
     ];
     for (const [path, value] of broken) expect([path, loads(path, value)]).toEqual([path, false]);
+  });
+
+  test("納付・猶予・未納の合計が480か月を超えるセーブは読み込まない", () => {
+    const session = sample();
+    const p = session.game.players[0];
+    if (!p) throw new Error("プレイヤーがいません");
+    p.age = 59;
+    p.career.pensionPaidMonths = 456;
+    p.career.pensionDeferredAges = [20];
+    p.career.pensionUnpaidMonths = 12;
+    const storage = new MemoryStorage();
+    saveSession(storage, session);
+    expect(loadSession(storage)).not.toBeNull();
+    p.career.pensionDeferredAges.push(21);
+    saveSession(storage, session);
+    expect(loadSession(storage)).toBeNull();
+    p.age = 60;
+    p.career.pensionDeferredAges = [60];
+    saveSession(storage, session);
+    expect(loadSession(storage)).toBeNull();
   });
 
   test("70歳の終了まで、どの時点のセーブも読み込める", () => {

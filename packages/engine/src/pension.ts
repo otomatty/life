@@ -59,7 +59,7 @@ export function recordPensionMonths(p: PlayerState, rules: Rules): void {
   if (career.status === "employed") {
     career.pensionPaidMonths += MONTHS_PER_YEAR;
   } else if (career.status === "student" && career.studentPension === "deferred") {
-    career.pensionDeferredMonths += MONTHS_PER_YEAR;
+    career.pensionDeferredAges.push(age);
   } else {
     career.pensionUnpaidMonths += MONTHS_PER_YEAR;
     career.lastUnpaidAge = age;
@@ -101,18 +101,41 @@ export function spousePension(p: PlayerState, rules: Rules, priceIndex: number):
   );
 }
 
-export function deferredPensionCost(p: PlayerState, rules: Rules, priceIndex: number): Yen {
-  const monthly = rules.selfEmployed.nationalPensionAnnual / MONTHS_PER_YEAR;
-  return yen(monthly * p.career.pensionDeferredMonths * priceIndex);
+export function pensionDeferredMonths(ages: readonly number[]): number {
+  return ages.length * MONTHS_PER_YEAR;
 }
 
-/** 追納で増える65歳からの基礎年金の年額（開始時点の物価、税や保険料を引く前）。 */
-export function deferredPensionIncrease(p: PlayerState, rules: Rules): Yen {
-  const { pensionPaidMonths, pensionDeferredMonths } = p.career;
-  return (
-    basicPension(pensionPaidMonths + pensionDeferredMonths, rules) -
-    basicPension(pensionPaidMonths, rules)
+function canCatchUp(age: number, deferredAge: number, rules: Rules): boolean {
+  return age - deferredAge < rules.pension.studentCatchUpYears;
+}
+
+export function catchUpPensionMonths(p: PlayerState, rules: Rules): number {
+  return pensionDeferredMonths(
+    p.career.pensionDeferredAges.filter((age) => canCatchUp(p.age, age, rules)),
   );
+}
+
+export function deferredPensionCost(p: PlayerState, rules: Rules, priceIndex: number): Yen {
+  const monthly = rules.selfEmployed.nationalPensionAnnual / MONTHS_PER_YEAR;
+  return yen(monthly * catchUpPensionMonths(p, rules) * priceIndex);
+}
+
+/** 追納で増える65歳からの基礎年金の年額（指定した物価、税や保険料を引く前）。 */
+export function deferredPensionIncrease(p: PlayerState, rules: Rules, priceIndex = 1): Yen {
+  const { pensionPaidMonths } = p.career;
+  const increase =
+    basicPension(pensionPaidMonths + catchUpPensionMonths(p, rules), rules) -
+    basicPension(pensionPaidMonths, rules);
+  return yen(increase * pensionIndexation(priceIndex));
+}
+
+/** 追納できる分を納付済みに移し、期限を過ぎた分は猶予の記録に残す。 */
+export function payDeferredPension(p: PlayerState, rules: Rules): void {
+  const { career } = p;
+  const remaining = career.pensionDeferredAges.filter((age) => !canCatchUp(p.age, age, rules));
+  career.pensionPaidMonths +=
+    pensionDeferredMonths(career.pensionDeferredAges) - pensionDeferredMonths(remaining);
+  career.pensionDeferredAges = remaining;
 }
 
 export function qualifiesForDisabilityPension(p: PlayerState, rules: Rules): boolean {
@@ -123,7 +146,7 @@ export function qualifiesForDisabilityPension(p: PlayerState, rules: Rules): boo
     career.status === "student" &&
     age < career.graduateAge &&
     career.studentPension === "unpaid";
-  const covered = career.pensionPaidMonths + career.pensionDeferredMonths;
+  const covered = career.pensionPaidMonths + pensionDeferredMonths(career.pensionDeferredAges);
   const total = covered + career.pensionUnpaidMonths + (unpaidThisYear ? MONTHS_PER_YEAR : 0);
   if (age === contributionStartAge && total === 0 && career.studentPension === "unpaid")
     return false;

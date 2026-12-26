@@ -108,8 +108,8 @@ function estimateOne(p: PlayerState, e: Effect, ctx: EvaluateContext): Estimate 
     }
     case "payDeferredPension": {
       const cost = deferredPensionCost(p, rules, scale);
-      const increase = deferredPensionIncrease(p, rules);
-      return { expected: -cost + increase * scale * 20 * 0.6, worst: -cost };
+      const increase = deferredPensionIncrease(p, rules, scale);
+      return { expected: -cost + increase * 20 * 0.6, worst: -cost };
     }
     case "studentPension":
       // 猶予の申請は、その場のお金を増減させない。

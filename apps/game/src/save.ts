@@ -11,6 +11,7 @@ import {
   LOAN_LABEL,
   MAX_JOB_LEVEL,
   type PlayerState,
+  pensionDeferredMonths,
   REGIMES,
   RULES_2026,
   RULESETS,
@@ -142,7 +143,7 @@ function isCareer(value: unknown, age: number): boolean {
   const started = value["pensionStartedAt"];
   const lastUnpaid = value["lastUnpaidAge"];
   const paid = value["pensionPaidMonths"];
-  const deferred = value["pensionDeferredMonths"];
+  const deferred = value["pensionDeferredAges"];
   const unpaid = value["pensionUnpaidMonths"];
   const { basicFullMonths, contributionStartAge, contributionEndAge, earliestStartAge } =
     RULES_2026.pension;
@@ -151,9 +152,13 @@ function isCareer(value: unknown, age: number): boolean {
     isOneOf(value["education"], EDUCATIONS) &&
     isJobId(value["jobId"]) &&
     isIntegerInRange(paid, 0, basicFullMonths) &&
-    isIntegerInRange(deferred, 0, basicFullMonths) &&
+    Array.isArray(deferred) &&
+    deferred.every((ageAtDeferral) =>
+      isIntegerInRange(ageAtDeferral, contributionStartAge, Math.min(age, contributionEndAge - 1)),
+    ) &&
+    new Set(deferred).size === deferred.length &&
     isIntegerInRange(unpaid, 0, basicFullMonths) &&
-    paid + deferred + unpaid <= basicFullMonths &&
+    paid + pensionDeferredMonths(deferred) + unpaid <= basicFullMonths &&
     (lastUnpaid === null ||
       isIntegerInRange(lastUnpaid, contributionStartAge, Math.min(age, contributionEndAge - 1))) &&
     (started === null || isIntegerInRange(started, earliestStartAge, age)) &&

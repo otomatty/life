@@ -4,9 +4,11 @@ import { prepay } from "../loan";
 import type { MarketYear } from "../market";
 import { clamp, MAN, man, yen } from "../money";
 import {
+  catchUpPensionMonths,
   deferredPensionCost,
   deferredPensionIncrease,
   estimatePension,
+  payDeferredPension,
   qualifiesForDisabilityPension,
 } from "../pension";
 import type { PlayerState } from "../player";
@@ -234,14 +236,13 @@ function applyEffect(p: PlayerState, e: Effect, ctx: EffectContext, out: EffectR
       );
       return;
     case "payDeferredPension": {
-      if (p.career.pensionDeferredMonths === 0) return;
+      if (catchUpPensionMonths(p, ctx.rules) === 0) return;
       const cost = deferredPensionCost(p, ctx.rules, scale);
-      const increase = deferredPensionIncrease(p, ctx.rules);
+      const increase = deferredPensionIncrease(p, ctx.rules, scale);
       p.cash -= cost;
-      p.career.pensionPaidMonths += p.career.pensionDeferredMonths;
-      p.career.pensionDeferredMonths = 0;
+      payDeferredPension(p, ctx.rules);
       out.notes.push(
-        `後から納めた保険料は${cost.toLocaleString("ja-JP")}円。65歳からの年金が1年に約${increase.toLocaleString("ja-JP")}円増える（開始時点の物価、税や保険料を引く前）`,
+        `後から納めた保険料は${cost.toLocaleString("ja-JP")}円。65歳からの年金が1年に約${increase.toLocaleString("ja-JP")}円増える（今の物価、税や保険料を引く前）`,
       );
       return;
     }
