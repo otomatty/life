@@ -10,6 +10,7 @@ export * from "./jobs";
 export * from "./loan";
 export * from "./market";
 export * from "./money";
+export * from "./pension";
 export * from "./player";
 export * from "./portfolio";
 export * from "./rng";

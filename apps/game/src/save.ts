@@ -5,12 +5,14 @@ import {
   findJob,
   type GameState,
   INVEST_ASSET_IDS,
+  isPensionStartAge,
   LANES,
   LIVING_LABEL,
   LOAN_LABEL,
   MAX_JOB_LEVEL,
   type PlayerState,
   REGIMES,
+  RULES_2026,
   RULESETS,
   SQUARE_KINDS,
   STAGES,
@@ -118,7 +120,11 @@ function isJobId(value: unknown): boolean {
   return isString(value) && findJob(value) !== undefined;
 }
 
-function isCareer(value: unknown): boolean {
+function isIntegerInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+}
+
+function isCareer(value: unknown, age: number): boolean {
   const numbers: (keyof PlayerState["career"])[] = [
     "level",
     "exp",
@@ -133,10 +139,25 @@ function isCareer(value: unknown): boolean {
   ];
   if (!hasAll(value, numbers, isFiniteNumber)) return false;
   const level = value["level"];
+  const started = value["pensionStartedAt"];
+  const lastUnpaid = value["lastUnpaidAge"];
+  const paid = value["pensionPaidMonths"];
+  const deferred = value["pensionDeferredMonths"];
+  const unpaid = value["pensionUnpaidMonths"];
+  const { basicFullMonths, contributionStartAge, contributionEndAge, earliestStartAge } =
+    RULES_2026.pension;
   return (
     isOneOf(value["status"], CAREER_STATUSES) &&
     isOneOf(value["education"], EDUCATIONS) &&
     isJobId(value["jobId"]) &&
+    isIntegerInRange(paid, 0, basicFullMonths) &&
+    isIntegerInRange(deferred, 0, basicFullMonths) &&
+    isIntegerInRange(unpaid, 0, basicFullMonths) &&
+    paid + deferred + unpaid <= basicFullMonths &&
+    (lastUnpaid === null ||
+      isIntegerInRange(lastUnpaid, contributionStartAge, Math.min(age, contributionEndAge - 1))) &&
+    (started === null || isIntegerInRange(started, earliestStartAge, age)) &&
+    isOneOf(value["studentPension"], ["deferred", "unpaid"]) &&
     typeof level === "number" &&
     Number.isInteger(level) &&
     level >= 1 &&
@@ -181,6 +202,7 @@ function isPlan(value: unknown): boolean {
     isKeyOf(value["living"], LIVING_LABEL) &&
     isKeyOf(value["study"], STUDY_LABEL) &&
     isBoolean(value["useNisa"]) &&
+    isPensionStartAge(value["pensionStartAge"], RULES_2026) &&
     hasAll(value["allocation"], INVEST_ASSET_IDS, isFiniteNumber)
   );
 }
@@ -232,7 +254,8 @@ function isPlayer(value: unknown): value is { id: string } {
     isString(value["name"]) &&
     isPortfolio(value["portfolio"]) &&
     isArrayOf(value["loans"], isLoan) &&
-    isCareer(value["career"]) &&
+    isFiniteNumber(value["age"]) &&
+    isCareer(value["career"], value["age"]) &&
     isFamily(value["family"]) &&
     isHousing(value["housing"]) &&
     isInsurance(value["insurance"]) &&

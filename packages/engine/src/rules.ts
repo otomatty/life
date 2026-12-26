@@ -55,6 +55,26 @@ export interface Rules {
   readonly pension: {
     readonly basicFull: Yen;
     readonly basicFullMonths: number;
+    /** 基礎年金の納付月数を数え始める年齢 */
+    readonly contributionStartAge: number;
+    /** この年齢の年から基礎年金の納付月数に数えない */
+    readonly contributionEndAge: number;
+    /** 繰上げ受給を始められる最も早い年齢 */
+    readonly earliestStartAge: number;
+    /** 繰下げ受給を始められる最も遅い年齢 */
+    readonly latestStartAge: number;
+    /** 受け取りを1か月早めるごとに減る割合 */
+    readonly earlyMonthlyReduction: number;
+    /** 受け取りを1か月遅らせるごとに増える割合 */
+    readonly lateMonthlyIncrease: number;
+    /** 学生納付特例で猶予された保険料を追納できる年数 */
+    readonly studentCatchUpYears: number;
+    /** 障害基礎年金2級の年額 */
+    readonly disabilityGrade2: Yen;
+    /** 障害年金の要件を満たすために必要な納付・猶予期間の割合 */
+    readonly disabilityMinimumPaidShare: number;
+    /** 障害年金の特例で未納がないことを確かめる直近の年数 */
+    readonly disabilityRecentYears: number;
     /** 報酬比例部分の乗率（平成15年4月以降の加入期間） */
     readonly earningsRelatedRate: number;
     readonly startAge: number;
@@ -113,7 +133,27 @@ export const RULES_2026: Rules = {
   },
   pension: {
     basicFull: 847_300,
+    // 老齢基礎年金に反映する納付期間（20歳以上60歳未満、満額480か月）。日本年金機構
+    // https://www.nenkin.go.jp/service/jukyu/seido/roureinenkin/jukyu-yoken/20150401-02.html
     basicFullMonths: 480,
+    contributionStartAge: 20,
+    contributionEndAge: 60,
+    // 繰上げ（昭和37年4月2日以後生まれ）は60歳から月0.4%、最大24%減。基礎と厚生は同時、取消不可。
+    // https://www.nenkin.go.jp/service/jukyu/seido/roureinenkin/kuriage-kurisage/20140421-01.html
+    earliestStartAge: 60,
+    earlyMonthlyReduction: 0.004,
+    // 繰下げは66歳から75歳まで月0.7%、最大84%増。
+    // https://www.nenkin.go.jp/service/jukyu/seido/roureinenkin/kuriage-kurisage/20140421-02.html
+    latestStartAge: 75,
+    lateMonthlyIncrease: 0.007,
+    // 学生納付特例は資格期間に入り、追納しない限り額に反映されない。追納は10年以内。
+    // https://www.nenkin.go.jp/service/kokunen/menjo/20150514.html
+    studentCatchUpYears: 10,
+    // 障害基礎年金2級（令和8年度）と納付要件。直近1年の特例は令和18年3月末まで。
+    // https://www.nenkin.go.jp/service/pamphlet/kyufu.files/LK03-2.pdf
+    disabilityGrade2: 847_300,
+    disabilityMinimumPaidShare: 2 / 3,
+    disabilityRecentYears: 1,
     earningsRelatedRate: 5.481 / 1000,
     startAge: 65,
     netRatio: 0.9,

@@ -112,8 +112,9 @@ describe("職業のバランス", () => {
   });
 
   test("起業家は会社員より、下振れも上振れも大きく、期待値は同じくらいかやや上", () => {
-    const office = summarize("steady", 80, "office");
-    const founder = summarize("steady", 80, "founder");
+    // 80回では下位10%の順序がぶれやすいため、両方とも240回で比べる。
+    const office = summarize("steady", 240, "office");
+    const founder = summarize("steady", 240, "founder");
     expect(quantile(founder.worth, 0.1)).toBeLessThan(quantile(office.worth, 0.1));
     expect(quantile(founder.worth, 0.9)).toBeGreaterThan(quantile(office.worth, 0.9));
     const ratio = mean(founder.worth) / mean(office.worth);

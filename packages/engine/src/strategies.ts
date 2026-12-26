@@ -10,6 +10,7 @@ import {
   currentMarket,
   type GameState,
   lastYearNews,
+  rulesOf,
   type Trade,
 } from "./game";
 import { DEFAULT_JOB_ID, type Education } from "./jobs";
@@ -169,6 +170,7 @@ export const STRATEGIES: Record<string, Strategy> = {
       const ctx = {
         market: currentMarket(game),
         news: lastYearNews(game),
+        rules: rulesOf(game),
         happinessValue: 8 * MAN,
       };
       const liquid = Math.max(0, p.cash) + p.portfolio.deposit;

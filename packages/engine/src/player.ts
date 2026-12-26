@@ -10,6 +10,7 @@ import {
 import type { Loan } from "./loan";
 import { man, type Yen } from "./money";
 import { createPortfolio, type InvestAssetId, type Portfolio } from "./portfolio";
+import { RULES_2026 } from "./rules";
 
 export const STAGES = ["start", "twenties", "thirties", "middle", "senior"] as const;
 export type Stage = (typeof STAGES)[number];
@@ -63,6 +64,8 @@ export interface YearPlan {
   useNisa: boolean;
   /** 毎月の定期預金への積立 */
   monthlyDeposit: Yen;
+  /** 年金の受け取りを始める年齢（60〜75歳。始めたあとは変えても効果がない） */
+  pensionStartAge: number;
 }
 
 export type CareerStatus = "student" | "employed" | "retired";
@@ -87,14 +90,26 @@ export interface Career {
   graduateAge: number;
   /** 厚生年金に入っていた月数 */
   employeeMonths: number;
-  /** 厚生年金加入中の額面年収の合計（平均を出すため） */
+  /** 厚生年金加入中の額面年収の合計（保険料と同じ上限で、開始時点の物価に直した額） */
   earningsTotal: Yen;
+  /** 20〜59歳の間に基礎年金の保険料を納めた月数 */
+  pensionPaidMonths: number;
+  /** 学生納付特例で支払いを延ばし、まだ追納していない月数 */
+  pensionDeferredMonths: number;
+  /** 20〜59歳の間に基礎年金の保険料が未納だった月数 */
+  pensionUnpaidMonths: number;
+  /** 最後に未納だった年齢（未納がなければ null） */
+  lastUnpaidAge: number | null;
+  /** 学生の間の保険料を、猶予と未納のどちらで記録するか */
+  studentPension: "deferred" | "unpaid";
+  /** 年金の受け取りを実際に始めた年齢（受け取り前は null） */
+  pensionStartedAt: number | null;
   retireAge: number;
 }
 
 export interface Family {
   married: boolean;
-  /** 配偶者の額面年収（0なら専業） */
+  /** 配偶者の額面年収（開始時点の物価。0なら専業） */
   spouseGross: Yen;
   childAges: number[];
 }
@@ -215,6 +230,7 @@ export function defaultPlan(): YearPlan {
     allocation: { bond: 0, worldIndex: 1, domesticIndex: 0, growthStock: 0 },
     useNisa: false,
     monthlyDeposit: 0,
+    pensionStartAge: RULES_2026.pension.startAge,
   };
 }
 
@@ -244,6 +260,13 @@ export function createPlayer(options: CreatePlayerOptions): PlayerState {
       graduateAge: startAge + studyYears,
       employeeMonths: 0,
       earningsTotal: 0,
+      pensionPaidMonths: 0,
+      pensionDeferredMonths: 0,
+      pensionUnpaidMonths: 0,
+      lastUnpaidAge: null,
+      // イベントに会わなければ、学生納付特例を申請した扱いにする。
+      studentPension: "deferred",
+      pensionStartedAt: null,
       retireAge: job.kind === "selfEmployed" ? 100 : 65,
     },
     family: { married: false, spouseGross: 0, childAges: [] },

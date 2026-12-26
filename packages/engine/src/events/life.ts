@@ -826,6 +826,7 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
         label: "見込み額を確かめて、老後の計画を立てる",
         effects: [
           { type: "flag", flag: "pension-checked" },
+          { type: "pensionEstimate" },
           { type: "happiness", amount: 1 },
         ],
         lesson:

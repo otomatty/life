@@ -227,7 +227,13 @@ export function renderFinished(root: HTMLElement, session: Session, onTitle: () 
   root.append(h("h2", {}, "お金のまとめ"));
   if (result) {
     const money = h("table", { class: "money-table" });
+    const pensionStart =
+      you.career.pensionStartedAt === null ? `（${you.plan.pensionStartAge}歳から）` : "";
     const items: [string, string][] = [
+      [
+        "1年にもらえる年金（開始時点の物価）",
+        `${formatYen(result.realPensionAnnual)}${pensionStart}`,
+      ],
       ["払った税金・社会保険料", formatYen(result.taxPaid)],
       ["払った利息", formatYen(result.interestPaid)],
       ["詐欺の被害", formatYen(result.scamLoss)],

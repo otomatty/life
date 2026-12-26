@@ -1,6 +1,8 @@
 import {
   ASSETS,
   canChooseLane,
+  currentMarket,
+  estimatePension,
   formatYen,
   INVEST_ASSET_IDS,
   type InvestAssetId,
@@ -10,6 +12,8 @@ import {
   LIVING_LABEL,
   type LivingLevel,
   MAN,
+  pensionStartRatio,
+  rulesOf,
   STUDY_LABEL,
   type StudyLevel,
   stageOf,
@@ -124,6 +128,7 @@ export function readPlanForm(
   const invest = form.elements.namedItem("invest");
   const deposit = form.elements.namedItem("deposit");
   const nisa = form.elements.namedItem("nisa");
+  const pensionStart = form.elements.namedItem("pensionStartAge");
   const laneValue = radioValue(form, "lane");
   const lane = laneValue && isLane(laneValue) ? laneValue : undefined;
   return {
@@ -134,9 +139,62 @@ export function readPlanForm(
       monthlyDeposit: deposit instanceof HTMLInputElement ? readMan(deposit) : 0,
       allocation: readAllocation(form),
       useNisa: nisa instanceof HTMLInputElement && nisa.checked,
+      ...(pensionStart instanceof HTMLSelectElement && {
+        pensionStartAge: Number(pensionStart.value),
+      }),
     },
     lane,
   };
+}
+
+function pensionField(session: Session): HTMLElement | null {
+  const you = humanPlayer(session);
+  const rules = rulesOf(session.game);
+  const { startAge, earliestStartAge, latestStartAge } = rules.pension;
+  const startedAt = you.career.pensionStartedAt;
+  const percent = (value: number): string =>
+    value.toLocaleString("ja-JP", { maximumFractionDigits: 1 });
+  if (startedAt !== null) {
+    const rate = percent(pensionStartRatio(startedAt, rules) * 100);
+    return h("p", {}, `${startedAt}歳から受け取り中（${startAge}歳からの場合の${rate}%）`);
+  }
+  if (you.age < earliestStartAge || you.age > latestStartAge) return null;
+
+  const selectedAge = Math.max(you.age, you.plan.pensionStartAge);
+  const select = h("select", { name: "pensionStartAge", ariaLabel: "受け取りを始める年齢" });
+  for (let age = you.age; age <= latestStartAge; age++) {
+    const change = percent(Math.abs(pensionStartRatio(age, rules) - 1) * 100);
+    const detail = age === startAge ? "基準" : `${change}%${age < startAge ? "減る" : "増える"}`;
+    select.append(
+      h(
+        "option",
+        { value: String(age), selected: age === selectedAge },
+        `${age}歳から（${detail}）`,
+      ),
+    );
+  }
+
+  const priceIndex = currentMarket(session.game).priceIndex;
+  const annual = h("p", { ariaLive: "polite" });
+  const refresh = (): void => {
+    const amount = estimatePension(you, rules, Number(select.value), priceIndex);
+    annual.textContent = `これまでの記録だと、1年に約${formatYen(amount)}（今の物価での手取りの目安）`;
+  };
+  select.addEventListener("change", refresh);
+  refresh();
+  return h(
+    "fieldset",
+    {},
+    h("legend", {}, "年金の受け取り"),
+    h("label", {}, "受け取りを始める年齢 ", select),
+    annual,
+    h("p", { class: "note" }, "一度受け取り始めると、取り消せません。増減した割合は一生続きます。"),
+    h(
+      "p",
+      { class: "note" },
+      "このゲームは70歳で終わるので、遅らせた分の増加は結果の画面の『1年にもらえる年金』で確かめられます。",
+    ),
+  );
 }
 
 export function renderPlan(
@@ -327,6 +385,9 @@ export function renderPlan(
       "NISAを使う（枠の中なら、利益に税金がかかりません）",
     ),
   );
+
+  const pension = pensionField(session);
+  if (pension) form.append(pension);
 
   if (position && canChooseLane(position)) {
     const stage = stageOf(you.age);

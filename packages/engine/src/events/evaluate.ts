@@ -3,8 +3,14 @@ import { expToNext, levelOf, MAX_JOB_LEVEL } from "../jobs";
 import { currentRate } from "../loan";
 import type { MarketYear } from "../market";
 import type { Yen } from "../money";
+import {
+  deferredPensionCost,
+  deferredPensionIncrease,
+  qualifiesForDisabilityPension,
+} from "../pension";
 import type { PlayerState } from "../player";
 import { ACCOUNTS } from "../portfolio";
+import type { Rules } from "../rules";
 
 import { effectiveProbability } from "./effects";
 import type { Effect } from "./types";
@@ -20,6 +26,7 @@ export interface EvaluateContext {
   news: MarketYear | null;
   /** 幸福度1ポイントを何円とみなすか */
   happinessValue: Yen;
+  rules: Rules;
 }
 
 export interface Estimate {
@@ -54,6 +61,7 @@ function levelValue(p: PlayerState, delta: number): number {
 }
 
 function estimateOne(p: PlayerState, e: Effect, ctx: EvaluateContext): Estimate {
+  const { rules } = ctx;
   const scale = ctx.market.priceIndex;
   const cash = Math.max(0, p.cash);
   switch (e.type) {
@@ -94,6 +102,21 @@ function estimateOne(p: PlayerState, e: Effect, ctx: EvaluateContext): Estimate 
       const v = e.amount * scale * e.years * 0.85;
       return { expected: v, worst: 0 };
     }
+    case "disabilityPension": {
+      if (!qualifiesForDisabilityPension(p, rules)) return ZERO;
+      return { expected: rules.pension.disabilityGrade2 * scale * e.years * 0.85, worst: 0 };
+    }
+    case "payDeferredPension": {
+      const cost = deferredPensionCost(p, rules, scale);
+      const increase = deferredPensionIncrease(p, rules);
+      return { expected: -cost + increase * scale * 20 * 0.6, worst: -cost };
+    }
+    case "studentPension":
+      // 猶予の申請は、その場のお金を増減させない。
+      return ZERO;
+    case "pensionEstimate":
+      // 見込み額を読むだけなので、お金も年金の記録も変えない。
+      return ZERO;
     case "refinanceToFixed": {
       const v = -e.fee * scale;
       return { expected: v, worst: v };

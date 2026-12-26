@@ -6,6 +6,7 @@ import type { EventContext, SquareKind } from "./events/types";
 import { findJob } from "./jobs";
 import { generateMarketPath, type MarketYear, marketYear } from "./market";
 import { yen } from "./money";
+import { isPensionStartAge } from "./pension";
 import {
   addFlag,
   type CreatePlayerOptions,
@@ -138,7 +139,7 @@ export function lastYearNews(game: GameState): MarketYear | null {
 }
 
 export function eventContext(game: GameState): EventContext {
-  return { market: currentMarket(game), news: lastYearNews(game) };
+  return { market: currentMarket(game), news: lastYearNews(game), rules: rulesOf(game) };
 }
 
 function playerOf(game: GameState, id: string): PlayerState {
@@ -189,6 +190,12 @@ export function applyAction(state: GameState, action: GameAction): GameState {
       if (patch.monthlyDeposit !== undefined) {
         assertNonNegativeFinite(patch.monthlyDeposit, "積立額は0円以上にしてください");
       }
+      if (patch.pensionStartAge !== undefined && !isPensionStartAge(patch.pensionStartAge, rules)) {
+        const { earliestStartAge, latestStartAge } = rules.pension;
+        throw new GameError(
+          `年金の受け取りを始める年齢は${earliestStartAge}〜${latestStartAge}歳の整数にしてください`,
+        );
+      }
       if (patch.allocation) {
         for (const value of Object.values(patch.allocation)) {
           assertNonNegativeFinite(value, "配分は0以上の数にしてください");
@@ -197,6 +204,7 @@ export function applyAction(state: GameState, action: GameAction): GameState {
       p.plan = {
         ...p.plan,
         ...patch,
+        pensionStartAge: patch.pensionStartAge ?? p.plan.pensionStartAge,
         allocation: { ...p.plan.allocation, ...patch.allocation },
       };
       if (patch.monthlyInvest !== undefined) p.plan.monthlyInvest = yen(patch.monthlyInvest);

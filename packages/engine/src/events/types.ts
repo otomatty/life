@@ -3,6 +3,7 @@ import type { MarketYear, Regime } from "../market";
 import type { Yen } from "../money";
 import type { Insurance, LivingLevel, PlayerState, Stage, YearPlan } from "../player";
 import type { Account, InvestAssetId } from "../portfolio";
+import type { Rules } from "../rules";
 
 /** 盤面のマスの種類。止まったマスの種類でイベントの系統が決まる。 */
 export const SQUARE_KINDS = [
@@ -50,6 +51,7 @@ export interface EventContext {
   market: MarketYear;
   /** 去年1年間に実際に起きたこと（ニュースとして見えている） */
   news: MarketYear | null;
+  rules: Rules;
 }
 
 /**
@@ -87,6 +89,10 @@ export type Effect =
     }
   | { type: "salary"; ratio: number }
   | { type: "retire" }
+  | { type: "studentPension"; applied: boolean }
+  | { type: "payDeferredPension" }
+  | { type: "disabilityPension"; years: number }
+  | { type: "pensionEstimate" }
   | { type: "flag"; flag: string }
   | { type: "plan"; plan: Partial<Omit<YearPlan, "allocation">> & { living?: LivingLevel } }
   | { type: "allocation"; allocation: Record<InvestAssetId, number> }
