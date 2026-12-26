@@ -1,15 +1,15 @@
 import {
   availableChoices,
-  effectiveProbability,
+  currentMarket,
   findEvent,
   lastYearNews,
-  oddsFactors,
+  rulesOf,
   SQUARE_LABEL,
   TOPIC_LABEL,
 } from "@life/engine";
 import { h } from "../dom";
 import { HUMAN_ID, humanPlayer, type Session } from "../session";
-import { chanceLabel, formatFactor, priceIndexNow, shownOdds } from "../text";
+import { chanceLabel, chanceViews, formatFactor } from "../text";
 
 export function renderEvent(
   panel: HTMLElement,
@@ -27,8 +27,11 @@ export function renderEvent(
     return;
   }
   const you = humanPlayer(session);
-  const priceIndex = priceIndexNow(session.game);
-  const news = lastYearNews(session.game);
+  const ctx = {
+    market: currentMarket(session.game),
+    rules: rulesOf(session.game),
+    news: lastYearNews(session.game),
+  };
   panel.append(
     h(
       "div",
@@ -43,16 +46,10 @@ export function renderEvent(
   for (const choice of choices) {
     const parts: string[] = [choice.label];
     const body: Array<HTMLElement | string> = [h("span", { class: "choice-label" }, choice.label)];
-    for (const item of shownOdds(choice.effects)) {
-      const probability = item.odds
-        ? effectiveProbability(you, news, priceIndex, item.base, item.odds)
-        : effectiveProbability(you, news, priceIndex, item.base);
+    for (const { probability, factors } of chanceViews(you, choice.effects, ctx)) {
       const oddsText = `成功の見込み ${chanceLabel(probability)}`;
       parts.push(oddsText);
       body.push(h("span", { class: "odds" }, oddsText));
-      const factors = item.odds
-        ? oddsFactors(you, news, priceIndex, item.odds)
-        : oddsFactors(you, news, priceIndex);
       if (factors.length > 0) {
         body.push(h("span", { class: "factor-lead" }, "何で変わるか"));
         const list = h("span", { class: "factors" });

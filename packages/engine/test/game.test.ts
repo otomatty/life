@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
   ALL_EVENTS,
+  annualExpenses,
   applyAction,
   applyEffects,
   createGame,
   currentMarket,
   type Effect,
+  effectiveProbability,
   finalResult,
   findEvent,
   findJob,
@@ -14,6 +16,7 @@ import {
   investmentProfit,
   man,
   nisaRoom,
+  playerAtOdds,
   playGame,
   Rng,
   RULES_2026,
@@ -307,5 +310,59 @@ describe("プレイヤーのID", () => {
 
   test('"__proto__" は使えない', () => {
     expect(() => createGame({ seed: 1 }, [{ id: "__proto__", name: "A" }])).toThrow(GameError);
+  });
+});
+
+/** 抽選に渡された確率を記録する乱数 */
+class RecordingRng extends Rng {
+  readonly probabilities: number[] = [];
+
+  override chance(probability: number): boolean {
+    this.probabilities.push(probability);
+    return super.chance(probability);
+  }
+}
+
+describe("表示する成功の見込み", () => {
+  test("抽選で実際に使う確率と一致し、元のプレイヤーは変わらない", () => {
+    const game = newGame();
+    const player = game.players[0];
+    if (!player) throw new Error("プレイヤーがいません");
+    const market = { ...currentMarket(game), priceIndex: 1.3 };
+    const news = { ...market, regime: "boom" as const };
+    const half = annualExpenses(player, market.priceIndex) / 2;
+    // 蓄えがちょうど境目の前後になる金額も試す
+    const cashes = [0, man(300), man(500), man(1000), man(5000)].flatMap((c) => [
+      c,
+      Math.round(c * market.priceIndex + half),
+    ]);
+    let checked = 0;
+    for (const event of ALL_EVENTS) {
+      for (const choice of event.choices) {
+        for (const [index, effect] of choice.effects.entries()) {
+          if (effect.type !== "chance" && effect.type !== "speculate") continue;
+          if (!effect.odds) continue;
+          const base = effect.type === "chance" ? effect.probability : effect.winProbability;
+          for (const cash of cashes) {
+            const p = structuredClone(player);
+            p.cash = cash;
+            const before = structuredClone(p);
+            const at = playerAtOdds(p, choice.effects, index, { market, rules: RULES_2026 });
+            const shown = effectiveProbability(at, news, market.priceIndex, base, effect.odds);
+            expect(p).toEqual(before);
+            const rng = new RecordingRng(1);
+            applyEffects(p, choice.effects, { market, news, rules: RULES_2026, rng });
+            // 勝負に回すお金がないときは、抽選そのものをしない
+            if (effect.type === "speculate" && rng.probabilities.length === 0) continue;
+            // この抽選より前に、別の抽選がないこと
+            expect(`${event.id}/${choice.id}:${rng.probabilities[0]}`).toBe(
+              `${event.id}/${choice.id}:${shown}`,
+            );
+            checked += 1;
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 });

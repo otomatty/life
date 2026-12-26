@@ -6,7 +6,7 @@ import { clamp, man, yen } from "../money";
 import type { PlayerState } from "../player";
 import { addFlag } from "../player";
 import { ACCOUNTS, sell } from "../portfolio";
-import type { Rng } from "../rng";
+import { Rng } from "../rng";
 import type { Rules } from "../rules";
 import { addLoan, annualExpenses, coverShortfall, investAmount } from "../year";
 import type { Effect, Odds } from "./types";
@@ -113,6 +113,28 @@ export function applyEffects(
   for (const effect of effects) applyEffect(p, effect, ctx, result);
   coverShortfall(p, ctx.rules, result.notes);
   return result;
+}
+
+/**
+ * effects[index] の抽選をする時点のプレイヤー。画面の「成功の見込み」に使う。
+ * 先に書かれた支払いなどを複製に適用するので、元の p は変わらない。
+ * 乱数で結果が決まる効果（chance・speculate・exp）は、選ぶ前にはわからないので飛ばす。
+ */
+export function playerAtOdds(
+  p: PlayerState,
+  effects: readonly Effect[],
+  index: number,
+  ctx: Pick<EffectContext, "market" | "rules">,
+): PlayerState {
+  const copy = structuredClone(p);
+  // applyEffect の形に合わせるための乱数。下で飛ばすので使われない。
+  const full: EffectContext = { ...ctx, rng: new Rng(0) };
+  const unused: EffectResult = { notes: [], outcomes: [] };
+  for (const effect of effects.slice(0, index)) {
+    if (effect.type === "chance" || effect.type === "speculate" || effect.type === "exp") continue;
+    applyEffect(copy, effect, full, unused);
+  }
+  return copy;
 }
 
 function applyEffect(p: PlayerState, e: Effect, ctx: EffectContext, out: EffectResult): void {

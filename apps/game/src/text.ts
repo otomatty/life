@@ -2,8 +2,9 @@ import {
   ASSET_IDS,
   ASSETS,
   BOARD,
-  currentMarket,
   type Effect,
+  type EffectContext,
+  effectiveProbability,
   FORK_END,
   FORK_START,
   formatYen,
@@ -12,6 +13,9 @@ import {
   lastYearNews,
   type Odds,
   type OddsFactor,
+  oddsFactors,
+  type PlayerState,
+  playerAtOdds,
   REGIME_LABEL,
   SQUARE_KINDS,
   SQUARE_LABEL,
@@ -69,6 +73,8 @@ export function formatFactor(factor: OddsFactor): string {
 }
 
 export interface ShownOdds {
+  /** 選択肢の効果の何番目か */
+  index: number;
   base: number;
   odds?: Odds;
 }
@@ -76,22 +82,46 @@ export interface ShownOdds {
 /** 選択肢の直下の chance / speculate だけ。成功・失敗の中は見ない。 */
 export function shownOdds(effects: readonly Effect[]): ShownOdds[] {
   const found: ShownOdds[] = [];
-  for (const effect of effects) {
+  for (const [index, effect] of effects.entries()) {
     if (effect.type === "chance") {
       found.push(
         effect.odds
-          ? { base: effect.probability, odds: effect.odds }
-          : { base: effect.probability },
+          ? { index, base: effect.probability, odds: effect.odds }
+          : { index, base: effect.probability },
       );
     } else if (effect.type === "speculate") {
       found.push(
         effect.odds
-          ? { base: effect.winProbability, odds: effect.odds }
-          : { base: effect.winProbability },
+          ? { index, base: effect.winProbability, odds: effect.odds }
+          : { index, base: effect.winProbability },
       );
     }
   }
   return found;
+}
+
+export interface ChanceView {
+  probability: number;
+  factors: OddsFactor[];
+}
+
+/** 画面に出す見込みと内訳。先に払うお金があるときは、払ったあとの状態で計算する。 */
+export function chanceViews(
+  p: PlayerState,
+  effects: readonly Effect[],
+  ctx: Pick<EffectContext, "market" | "rules" | "news">,
+): ChanceView[] {
+  const { priceIndex } = ctx.market;
+  return shownOdds(effects).map(({ index, base, odds }) => {
+    const at = playerAtOdds(p, effects, index, ctx);
+    const pays = effects.slice(0, index).some((e) => e.type === "cash" && e.amount < 0);
+    const factors = oddsFactors(at, ctx.news, priceIndex, odds).map((factor) =>
+      pays && factor.kind === "buffer"
+        ? { ...factor, label: `払ったあとに残る、${factor.label}` }
+        : factor,
+    );
+    return { probability: effectiveProbability(at, ctx.news, priceIndex, base, odds), factors };
+  });
 }
 
 export function forkSquares(stage: Stage, lane: Lane): readonly SquareKind[] {
@@ -113,11 +143,6 @@ export function countLabel(squares: readonly SquareKind[]): string {
 
 export function initialOf(name: string): string {
   return Array.from(name)[0] ?? "？";
-}
-
-/** 物価だけ。今年の景気や値動きは返さない。 */
-export function priceIndexNow(game: GameState): number {
-  return currentMarket(game).priceIndex;
 }
 
 /** 去年のニュース。今年の景気や値動きは含めない。 */
