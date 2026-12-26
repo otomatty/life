@@ -12,7 +12,8 @@ import { finalResult, JOB_LIST, playGame, STRATEGIES } from "../src/index";
  * - 攻めと守りの両立（守りを固め、見込みが高い時だけ勝負する）は、積立より大きく増える
  * - ハイリスクの職業は、安定した職業より下振れも上振れも大きい
  */
-const RUNS = 120;
+// 平均はごく一部の大当たりで大きく動くため、120回では想定した範囲を外れやすい。
+const RUNS = 400;
 setDefaultTimeout(240_000);
 
 interface Summary {
