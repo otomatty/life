@@ -19,7 +19,7 @@ export function resultAnnouncement(session: Session, cashDelta: number | null): 
       const event = findEvent(record.eventId);
       const choice = event?.choices.find((item) => item.id === record.choiceId);
       parts.push(choice?.label ?? "選んだ内容は記録されています。");
-      const outcomes = outcomesText(record.outcomes);
+      const outcomes = outcomesText(choice?.effects, record.outcomes);
       if (outcomes) parts.push(outcomes);
       if (record.notes.length > 0) parts.push(record.notes.join(""));
       parts.push(record.lesson);
@@ -42,7 +42,7 @@ export function renderResult(
   for (const record of records) {
     const event = findEvent(record.eventId);
     const choice = event?.choices.find((item) => item.id === record.choiceId);
-    const outcomes = outcomesText(record.outcomes);
+    const outcomes = outcomesText(choice?.effects, record.outcomes);
     const notes = h("ul");
     for (const note of record.notes) notes.append(h("li", {}, note));
     panel.append(

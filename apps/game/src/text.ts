@@ -9,6 +9,8 @@ import {
   FORK_START,
   formatYen,
   type GameState,
+  INVEST_ASSET_IDS,
+  type InvestAssetId,
   type Lane,
   lastYearNews,
   type Odds,
@@ -100,9 +102,50 @@ export function shownOdds(effects: readonly Effect[]): ShownOdds[] {
   return found;
 }
 
+/** その効果が起きると、困るだけのもの。 */
+function isBadEffect(effect: Effect): boolean {
+  switch (effect.type) {
+    case "cash":
+      return effect.amount < 0;
+    case "cashRatioOfGross":
+      return effect.ratio < 0;
+    case "insuredLoss":
+    case "lose":
+      return true;
+    case "salary":
+      return effect.ratio < 1;
+    case "level":
+      return effect.delta < 0;
+    case "happiness":
+      return effect.amount < 0;
+    default:
+      return false;
+  }
+}
+
+/**
+ * 困ったことが起きるかもしれない抽選なら、悪いほうの枝を返す。
+ * 片方の枝が空で、もう片方が悪い効果だけのもの。それ以外は null。
+ */
+export function troubleBranch(effect: Effect): "success" | "failure" | null {
+  if (effect.type !== "chance") return null;
+  const { success, failure } = effect;
+  if (failure.length === 0 && success.length > 0 && success.every(isBadEffect)) return "success";
+  if (success.length === 0 && failure.length > 0 && failure.every(isBadEffect)) return "failure";
+  return null;
+}
+
 export interface ChanceView {
+  /** true なら probability は「困ったことが起きる」確率。false なら成功の確率。 */
+  trouble: boolean;
   probability: number;
   factors: OddsFactor[];
+}
+
+/** 見込みの1行。 */
+export function chanceText({ trouble, probability }: ChanceView): string {
+  const lead = trouble ? "困ったことが起きる見込み" : "成功の見込み";
+  return `${lead} ${chanceLabel(probability)}`;
 }
 
 /** 画面に出す見込みと内訳。先に払うお金があるときは、払ったあとの状態で計算する。 */
@@ -120,7 +163,18 @@ export function chanceViews(
         ? { ...factor, label: `払ったあとに残る、${factor.label}` }
         : factor,
     );
-    return { probability: effectiveProbability(at, ctx.news, priceIndex, base, odds), factors };
+    const probability = effectiveProbability(at, ctx.news, priceIndex, base, odds);
+    const effect = effects[index];
+    const branch = effect ? troubleBranch(effect) : null;
+    if (branch === "failure") {
+      // 悪いことは抽選が外れた側で起きるので、確率も上乗せの向きも逆にする。
+      return {
+        trouble: true,
+        probability: 1 - probability,
+        factors: factors.map((f) => ({ ...f, delta: 0 - f.delta, max: 0 - f.max })),
+      };
+    }
+    return { trouble: branch !== null, probability, factors };
   });
 }
 
@@ -163,10 +217,65 @@ export function cashChangeText(delta: number): string {
   return `現金が${formatYen(Math.abs(delta))}減りました。`;
 }
 
-export function outcomesText(outcomes: readonly boolean[]): string {
-  if (outcomes.length === 0) return "";
-  const labels = outcomes.map((ok) => (ok ? "当たり" : "外れ"));
-  const first = labels[0];
-  if (labels.length === 1) return first ?? "";
+function outcomeLabel(effect: Effect, ok: boolean): string {
+  const branch = troubleBranch(effect);
+  if (branch === null) return ok ? "当たり" : "外れ";
+  return (branch === "success") === ok ? "困ったことが起きた" : "困ったことは起きなかった";
+}
+
+/**
+ * outcomes を選択肢の抽選と順に対応づけて、言葉にする。
+ * 数が合わないときは null（間違った言葉を出さないため）。
+ */
+function outcomeLabels(effects: readonly Effect[], outcomes: readonly boolean[]): string[] | null {
+  const labels: string[] = [];
+  let matched = true;
+  const walk = (list: readonly Effect[]): void => {
+    for (const effect of list) {
+      if (effect.type !== "chance" && effect.type !== "speculate") continue;
+      const ok = outcomes[labels.length];
+      if (ok === undefined) {
+        matched = false;
+        return;
+      }
+      labels.push(outcomeLabel(effect, ok));
+      if (effect.type === "chance") walk(ok ? effect.success : effect.failure);
+    }
+  };
+  walk(effects);
+  return matched && labels.length === outcomes.length ? labels : null;
+}
+
+/** 抽選の結果。effects は選んだ選択肢の効果（見つからなければ何も出さない）。 */
+export function outcomesText(
+  effects: readonly Effect[] | undefined,
+  outcomes: readonly boolean[],
+): string {
+  const labels = effects ? outcomeLabels(effects, outcomes) : null;
+  if (!labels) return "";
+  if (labels.length <= 1) return labels[0] ?? "";
   return labels.map((label, index) => `${index + 1}回目は${label}`).join("、");
+}
+
+/** 積立の配分の％。すべて0のときは、エンジンと同じく全世界株式だけを買う。 */
+export function allocationPercents(
+  allocation: Record<InvestAssetId, number>,
+): Record<InvestAssetId, number> {
+  let sum = 0;
+  for (const id of INVEST_ASSET_IDS) sum += allocation[id];
+  const percent = (id: InvestAssetId): number => {
+    if (sum > 0) return Math.round((allocation[id] / sum) * 100);
+    return id === "worldIndex" ? 100 : 0;
+  };
+  return {
+    bond: percent("bond"),
+    worldIndex: percent("worldIndex"),
+    domesticIndex: percent("domesticIndex"),
+    growthStock: percent("growthStock"),
+  };
+}
+
+export function allocationHint(allocation: Record<InvestAssetId, number>): string {
+  if (INVEST_ASSET_IDS.some((id) => allocation[id] > 0)) return "合計から割合に直して使います。";
+  return `割合がすべて0のときは、${ASSETS.worldIndex.name}だけを買います。買いたくないときは、毎月の積立を0にしてください。`;
 }

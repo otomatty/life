@@ -9,7 +9,7 @@ import {
 } from "@life/engine";
 import { h } from "../dom";
 import { HUMAN_ID, humanPlayer, type Session } from "../session";
-import { chanceLabel, chanceViews, formatFactor } from "../text";
+import { chanceText, chanceViews, formatFactor } from "../text";
 
 export function renderEvent(
   panel: HTMLElement,
@@ -46,8 +46,9 @@ export function renderEvent(
   for (const choice of choices) {
     const parts: string[] = [choice.label];
     const body: Array<HTMLElement | string> = [h("span", { class: "choice-label" }, choice.label)];
-    for (const { probability, factors } of chanceViews(you, choice.effects, ctx)) {
-      const oddsText = `成功の見込み ${chanceLabel(probability)}`;
+    for (const view of chanceViews(you, choice.effects, ctx)) {
+      const { factors } = view;
+      const oddsText = chanceText(view);
       parts.push(oddsText);
       body.push(h("span", { class: "odds" }, oddsText));
       if (factors.length > 0) {

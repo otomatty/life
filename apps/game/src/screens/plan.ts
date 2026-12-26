@@ -18,7 +18,13 @@ import {
 } from "@life/engine";
 import { h } from "../dom";
 import { HUMAN_ID, humanPlayer, type Session } from "../session";
-import { countLabel, forkSquares, lastYearLines } from "../text";
+import {
+  allocationHint,
+  allocationPercents,
+  countLabel,
+  forkSquares,
+  lastYearLines,
+} from "../text";
 
 const LIVINGS = ["frugal", "standard", "comfortable"] as const;
 const STUDIES = ["none", "light", "serious"] as const;
@@ -303,19 +309,12 @@ export function renderPlan(
   const allocHint = h("p", { class: "note" });
   const refreshPercents = (): void => {
     const allocation = readAllocation(form);
-    let sum = 0;
-    for (const id of INVEST_ASSET_IDS) sum += allocation[id];
+    const percents = allocationPercents(allocation);
     for (const id of INVEST_ASSET_IDS) {
       const node = percentNodes.get(id);
-      const value = allocation[id];
-      if (!node) continue;
-      const pct = sum > 0 ? Math.round((value / sum) * 100) : 0;
-      node.textContent = `${pct}%`;
+      if (node) node.textContent = `${percents[id]}%`;
     }
-    allocHint.textContent =
-      sum > 0
-        ? "合計から割合に直して使います。"
-        : "割合がすべて0のときは、積み立てても商品を買えません。";
+    allocHint.textContent = allocationHint(allocation);
   };
   form.addEventListener("input", refreshPercents);
   alloc.append(allocHint);
