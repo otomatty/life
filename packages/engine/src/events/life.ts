@@ -1,6 +1,6 @@
 import { isSalaried } from "../career";
 import { man } from "../money";
-import { hasFlag, type PlayerState, type Stage } from "../player";
+import { hasFlag, hasStream, type PlayerState, type Stage } from "../player";
 import type { GameEvent } from "./types";
 
 /**
@@ -355,6 +355,7 @@ export const LIFE_EVENTS: readonly GameEvent[] = [
     text: "何気なく投稿した動画が大反響！広告収入が入りはじめた。",
     stages: YOUNG,
     weight: 2,
+    condition: (p) => !hasStream(p, "creator"),
     choices: [
       {
         id: "continue",
