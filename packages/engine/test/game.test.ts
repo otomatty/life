@@ -1,29 +1,38 @@
 import { describe, expect, test } from "bun:test";
 import {
   ALL_EVENTS,
+  addFlag,
   annualExpenses,
   applyAction,
   applyEffects,
   createGame,
+  createPlayer,
   currentMarket,
   type Effect,
   effectiveProbability,
+  eligibleEvents,
+  eventContext,
   finalResult,
   findEvent,
   findJob,
   GameError,
   type GameState,
   investmentProfit,
+  JOB_LIST,
+  MAX_JOB_LEVEL,
   man,
   nisaRoom,
   playerAtOdds,
   playGame,
+  REGIMES,
   Rng,
   RULES_2026,
   SQUARE_KINDS,
   STAGES,
   STRATEGIES,
   scoreBreakdown,
+  setJob,
+  stageOf,
 } from "../src/index";
 
 function newGame(seed = 1): GameState {
@@ -34,6 +43,19 @@ describe("イベントの定義", () => {
   test("IDが重複していない", () => {
     const ids = ALL_EVENTS.map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test("医師のマンション投資の電話は一度だけ起きる", () => {
+    const player = createPlayer({ id: "a", name: "A", jobId: "doctor" });
+    player.age = 35;
+    player.career.status = "employed";
+    const context = eventContext(newGame());
+    const stage = stageOf(player.age);
+    const eventId = "doctor-condo-call";
+
+    expect(eligibleEvents(player, "trap", context, stage).map((e) => e.id)).toContain(eventId);
+    addFlag(player, `event:${eventId}`);
+    expect(eligibleEvents(player, "trap", context, stage).map((e) => e.id)).not.toContain(eventId);
   });
 
   test("すべてのイベントに解説付きの選択肢がある", () => {
@@ -95,6 +117,56 @@ describe("イベントの定義", () => {
     for (const e of ALL_EVENTS.filter((x) => x.topic === "fraud")) {
       expect(e.choices.some((c) => c.tags.includes("prudent"))).toBe(true);
     }
+  });
+
+  test("どの職業にも、その職業らしいイベントが4個以上ある", () => {
+    const ctx = eventContext(newGame());
+    const contexts = [
+      ctx,
+      ...REGIMES.map((regime) => ({ ...ctx, news: { ...ctx.market, regime } })),
+    ];
+    const counts = new Map(JOB_LIST.map((job) => [job.id, 0]));
+    const jobsByEvent = new Map(
+      ALL_EVENTS.filter((e) => e.condition).map((e) => [e, new Set<string>()]),
+    );
+    const situations = contexts.flatMap((context) =>
+      [0, man(1000)].flatMap((cash) =>
+        [[], ["has-car"]].map((flags) => ({ context, cash, flags })),
+      ),
+    );
+
+    for (const job of JOB_LIST) {
+      const p = createPlayer({ id: "a", name: "A", jobId: job.id });
+      p.career.status = "employed";
+      for (let level = 1; level <= MAX_JOB_LEVEL; level++) {
+        setJob(p, job.id, level);
+        for (const age of [18, 22, 25, 35, 50, 64, 65]) {
+          if (age < p.career.graduateAge || age >= p.career.retireAge) continue;
+          p.age = age;
+          const stage = stageOf(age);
+          for (const { context, cash, flags } of situations) {
+            p.cash = cash;
+            p.flags = flags;
+            for (const [event, jobs] of jobsByEvent) {
+              if (
+                !jobs.has(job.id) &&
+                event.stages.includes(stage) &&
+                event.condition?.(p, context)
+              ) {
+                jobs.add(job.id);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    for (const jobs of jobsByEvent.values()) {
+      if (jobs.size > 8) continue;
+      for (const job of jobs) counts.set(job, (counts.get(job) ?? 0) + 1);
+    }
+    const tooFew = [...counts].filter(([, count]) => count < 4);
+    expect(tooFew).toEqual([]);
   });
 });
 
@@ -324,6 +396,28 @@ class RecordingRng extends Rng {
 }
 
 describe("表示する成功の見込み", () => {
+  test.each([
+    ["office-new-project", "office-new-project"],
+    ["beautician-contest", "beautician-contest"],
+    ["instructor-own-class", "instructor-certificate"],
+  ])("準備をすると、次の勝負の見込みが上がる（%s）", (id, preparationId) => {
+    const g = newGame();
+    const p = g.players[0];
+    if (!p) throw new Error("プレイヤーがいません");
+    const preparation = findEvent(preparationId)?.choices.find((c) => c.tags.includes("prudent"));
+    const challenge = findEvent(id)?.choices.find((c) => c.tags.includes("risky"));
+    const flag = preparation?.effects.find((effect) => effect.type === "flag");
+    const chance = challenge?.effects.find((effect) => effect.type === "chance");
+    if (!flag || !chance) throw new Error(`${id} に準備か勝負の効果がありません`);
+
+    const { news, market } = eventContext(g);
+    const probability = () =>
+      effectiveProbability(p, news, market.priceIndex, chance.probability, chance.odds);
+    const before = probability();
+    p.flags.push(flag.flag);
+    expect(probability() - before).toBeCloseTo(0.15);
+  });
+
   test("抽選で実際に使う確率と一致し、元のプレイヤーは変わらない", () => {
     const game = newGame();
     const player = game.players[0];
