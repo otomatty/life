@@ -1,6 +1,6 @@
 import { isSalaried } from "../career";
 import { man } from "../money";
-import { hasFlag, type PlayerState, type Stage } from "../player";
+import { hasFlag, hasStream, type PlayerState, type Stage } from "../player";
 import type { ChoiceTag, Effect, EventChoice, GameEvent } from "./types";
 
 /**
@@ -326,6 +326,7 @@ export const DAILY_EVENTS: readonly GameEvent[] = [
           },
         ],
         "家賃は交渉できることがある。相場より高いなら、根拠を示して相談してみる価値がある。",
+        (p) => !hasStream(p, "rent-cut"),
       ),
       c(
         "move",
@@ -508,7 +509,7 @@ export const DAILY_EVENTS: readonly GameEvent[] = [
     text: "車が古くなってきた。販売店で「月々2万円で新車に乗れるプラン」をすすめられた。",
     stages: ["thirties", "middle"],
     weight: 2,
-    condition: hasCar,
+    condition: (p) => hasCar(p) && !hasStream(p, "car-plan"),
     choices: [
       c(
         "residual",
@@ -981,7 +982,7 @@ export const DAILY_EVENTS: readonly GameEvent[] = [
     text: "職場に「節税になり、年金がわりにもなるワンルームマンション投資」の勧誘の電話がかかってきた。",
     stages: ADULT,
     weight: 3,
-    condition: isSalaried,
+    condition: (p) => isSalaried(p) && !hasStream(p, "apartment"),
     choices: [
       c(
         "buy",

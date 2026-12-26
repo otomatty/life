@@ -5,6 +5,7 @@ import {
   annualExpenses,
   applyAction,
   applyEffects,
+  availableChoices,
   createGame,
   createPlayer,
   currentMarket,
@@ -322,6 +323,65 @@ describe("イベントの効果", () => {
     market: currentMarket(g),
     rules: RULES_2026,
     rng: new Rng(1),
+  });
+
+  test.each([
+    ["apartment-investment", "buy", "apartment"],
+    ["car-replace", "residual", "car-plan"],
+    ["viral-video", "continue", "creator"],
+  ])("毎年の収支が続いている間はイベントが再発しない（%s）", (eventId, choiceId, streamId) => {
+    let g = createGame({ seed: 1, startAge: 30 }, [
+      { id: "a", name: "A", education: "highSchool" },
+    ]);
+    const [p] = g.players;
+    const event = findEvent(eventId);
+    const choice = event?.choices.find((c) => c.id === choiceId);
+    if (!p || !event || !choice) throw new Error(`${eventId} のテストに必要なデータがありません`);
+    addFlag(p, "has-car");
+
+    const candidates = () => {
+      const [player] = g.players;
+      if (!player) throw new Error("プレイヤーがいません");
+      return eligibleEvents(player, event.square, eventContext(g), stageOf(player.age));
+    };
+    expect(candidates()).toContain(event);
+    applyEffects(p, choice.effects, ctxOf(g));
+    const stream = p.streams.find((s) => s.id === streamId);
+    if (!stream) throw new Error(`${streamId} の収支が始まっていません`);
+    expect(candidates()).not.toContain(event);
+
+    for (let year = 0; year < stream.yearsLeft; year++) {
+      g = applyAction(g, { type: "endYear" });
+    }
+    expect(candidates()).toContain(event);
+  });
+
+  test("引っ越しで下がった家賃が続く間は、更新時の交渉だけ選べない", () => {
+    let g = createGame({ seed: 1, startAge: 30 }, [
+      { id: "a", name: "A", education: "highSchool" },
+    ]);
+    const [p] = g.players;
+    const event = findEvent("rent-renewal");
+    const move = event?.choices.find((c) => c.id === "move");
+    if (!p || !event || !move) throw new Error("部屋の更新のテストに必要なデータがありません");
+    p.housing = { kind: "rent", rent: man(72), homeValue: 0 };
+    const pending = { eventId: event.id, square: event.square };
+    const choices = () => availableChoices(g, p.id).map((c) => c.id);
+
+    g.pending[p.id] = pending;
+    expect(choices()).toEqual(["renew", "negotiate", "move"]);
+    applyEffects(p, move.effects, ctxOf(g));
+    const stream = p.streams.find((s) => s.id === "rent-cut");
+    if (!stream) throw new Error("家賃の減額が始まっていません");
+    expect(eligibleEvents(p, event.square, eventContext(g), stageOf(p.age))).toContain(event);
+    expect(choices()).toEqual(["renew", "move"]);
+
+    g.pending[p.id] = null;
+    for (let year = 0; year < stream.yearsLeft; year++) {
+      g = applyAction(g, { type: "endYear" });
+    }
+    g.pending[p.id] = pending;
+    expect(choices()).toEqual(["renew", "negotiate", "move"]);
   });
 
   test("毎年続く支出は、決算のたびに引かれ、期間が終わると消える", () => {

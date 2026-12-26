@@ -308,6 +308,10 @@ export function hasFlag(p: PlayerState, flag: string): boolean {
   return p.flags.includes(flag);
 }
 
+export function hasStream(p: PlayerState, id: string): boolean {
+  return p.streams.some((stream) => stream.id === id && stream.yearsLeft > 0);
+}
+
 export function addFlag(p: PlayerState, flag: string): void {
   if (!p.flags.includes(flag)) p.flags.push(flag);
 }
