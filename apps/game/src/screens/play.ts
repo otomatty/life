@@ -12,12 +12,14 @@ export interface PlayContext {
   animating: boolean;
   animation: BoardAnimation | null;
   cashDelta: number | null;
+  /** 計画画面で最初に選んでおく道。ないときは、コマがいる道。 */
+  chosenLane: Lane | undefined;
   onRoll: (plan: Partial<YearPlan>, lane: Lane | undefined) => void;
   onChoose: (choiceId: string) => void;
   onSettle: () => void;
   onAnimationDone: () => void;
-  onOpenJob: (plan: Partial<YearPlan>) => void;
-  onOpenTrade: (plan: Partial<YearPlan>) => void;
+  onOpenJob: (plan: Partial<YearPlan>, lane: Lane | undefined) => void;
+  onOpenTrade: (plan: Partial<YearPlan>, lane: Lane | undefined) => void;
 }
 
 function screenTitle(ctx: PlayContext): string {
@@ -60,7 +62,7 @@ export function renderPlay(root: HTMLElement, ctx: PlayContext): void {
   } else {
     const phase = phaseOf(ctx.session);
     if (phase === "plan") {
-      renderPlan(panel, ctx.session, ctx.onRoll, ctx.onOpenJob, ctx.onOpenTrade);
+      renderPlan(panel, ctx.session, ctx.chosenLane, ctx.onRoll, ctx.onOpenJob, ctx.onOpenTrade);
     } else if (phase === "event") renderEvent(panel, ctx.session, ctx.onChoose);
     else if (phase === "result") renderResult(panel, ctx.session, ctx.cashDelta, ctx.onSettle);
   }

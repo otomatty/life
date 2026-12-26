@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { applyAction, availableChoices, currentMarket, JOB_LIST } from "@life/engine";
-import { estimateGrossAfterChange, jobChangeList } from "../src/job-change";
+import { applyAction, availableChoices, currentMarket, JOB_LIST, jobById } from "@life/engine";
+import { estimateGrossAfterChange, jobChangeList, retirementText } from "../src/job-change";
 import { act, finishYear, HUMAN_ID, type Session, startSession } from "../src/session";
 
 function playYear(session: Session): Session {
@@ -63,5 +63,20 @@ describe("転職の一覧", () => {
     expect(after.players[0]?.career.gross).toBe(sales.nextGross);
     expect(list.options.some((item) => item.job.id === "office")).toBe(false);
     expect(list.options.length).toBe(JOB_LIST.length - 1);
+  });
+});
+
+describe("定年の説明", () => {
+  test("引退のある職業は、引退の年齢と次の職業を出す", () => {
+    expect(retirementText(jobById("athlete"))).toBe(
+      `34歳で引退し、${jobById("instructor").name}に変わる`,
+    );
+  });
+
+  test("それ以外は働き方で決まる", () => {
+    expect(retirementText(jobById("office"))).toBe("65歳で定年になる");
+    const self = JOB_LIST.find((job) => job.kind === "selfEmployed" && !job.exit);
+    if (!self) throw new Error("自営業の職業がありません");
+    expect(retirementText(self)).toBe("定年はない。ゲームの終わりまで働ける");
   });
 });

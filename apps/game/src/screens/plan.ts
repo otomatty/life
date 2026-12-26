@@ -136,9 +136,10 @@ export function readPlanForm(
 export function renderPlan(
   panel: HTMLElement,
   session: Session,
+  chosenLane: Lane | undefined,
   onRoll: (plan: Partial<YearPlan>, lane: Lane | undefined) => void,
-  onOpenJob: (plan: Partial<YearPlan>) => void,
-  onOpenTrade: (plan: Partial<YearPlan>) => void,
+  onOpenJob: (plan: Partial<YearPlan>, lane: Lane | undefined) => void,
+  onOpenTrade: (plan: Partial<YearPlan>, lane: Lane | undefined) => void,
 ): void {
   const you = humanPlayer(session);
   const plan = you.plan;
@@ -231,7 +232,10 @@ export function renderPlan(
         "button",
         {
           class: "secondary",
-          onClick: () => onOpenJob(readPlanForm(form, plan).plan),
+          onClick: () => {
+            const next = readPlanForm(form, plan);
+            onOpenJob(next.plan, next.lane);
+          },
         },
         "転職を考える",
       ),
@@ -239,7 +243,10 @@ export function renderPlan(
         "button",
         {
           class: "secondary",
-          onClick: () => onOpenTrade(readPlanForm(form, plan).plan),
+          onClick: () => {
+            const next = readPlanForm(form, plan);
+            onOpenTrade(next.plan, next.lane);
+          },
         },
         "売買する",
       ),
@@ -339,7 +346,7 @@ export function renderPlan(
             type: "radio",
             name: "lane",
             value: lane,
-            checked: position.lane === lane,
+            checked: (chosenLane ?? position.lane) === lane,
           }),
           `${LANE_LABEL[lane]}（${countLabel(forkSquares(stage, lane))}）`,
         ),

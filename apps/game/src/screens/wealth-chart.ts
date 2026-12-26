@@ -7,6 +7,7 @@ import {
   chartScaleOf,
   chartX,
   chartY,
+  fitChartLabel,
   formatChartTick,
   nearestIndex,
   staggerLabelYs,
@@ -28,6 +29,8 @@ export interface ChartYear {
 }
 
 const PAD_RIGHT = 52;
+/** 線の端と名前の間 */
+const NAME_GAP = 4;
 const PAD_TOP = 14;
 const PAD_BOTTOM = 28;
 
@@ -253,15 +256,17 @@ export function renderWealthChart(
       endYs.push(chartY(last, range, box) + 4);
     }
     const labelYs = staggerLabelYs(endYs, 16, box.padTop + 10, box.height - box.padBottom - 4);
+    // style.css は、画面の幅が広いと名前の文字を13pxにする。大きいほうに合わせて省略する。
+    const nameSize = window.matchMedia("(min-width: 720px)").matches ? 13 : size.fontSize;
     for (let seriesIndex = 0; seriesIndex < series.length; seriesIndex++) {
       const line = series[seriesIndex];
       if (!line) continue;
       const label = svgEl("text", {
         class: "chart-name",
-        x: String(box.width - box.padRight + 4),
+        x: String(box.width - box.padRight + NAME_GAP),
         y: String(labelYs[seriesIndex] ?? box.padTop),
       });
-      label.textContent = line.shortName;
+      label.textContent = fitChartLabel(line.shortName, PAD_RIGHT - NAME_GAP, nameSize);
       next.append(label);
     }
 

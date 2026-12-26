@@ -144,6 +144,86 @@ describe("save", () => {
     expect(loadSession(storage)).toBeNull();
   });
 
+  test("必須の項目が欠けたり、配列の中身が壊れていたら読み込まない", () => {
+    let session = playYear(playYear(sample()));
+    session = act(session, { type: "roll", playerId: HUMAN_ID, lane: "steady" });
+    const storage = new MemoryStorage();
+    /** game の中の path の値を差し替えて読み込む。undefined は項目が消えるのと同じ。 */
+    const loads = (path: string, value: unknown): boolean => {
+      const copy = JSON.parse(JSON.stringify(session)) as { game: unknown };
+      const keys = path.split(".");
+      const last = keys.pop() ?? "";
+      let target = copy.game as Record<string, unknown>;
+      for (const key of keys) target = target[key] as Record<string, unknown>;
+      target[last] = value;
+      storage.setItem(SAVE_KEY, JSON.stringify(copy));
+      return loadSession(storage) !== null;
+    };
+    expect(loads("finished", false)).toBe(true);
+    const broken: [string, unknown][] = [
+      ["players.0.lessons", undefined],
+      ["players.0.plan.allocation.bond", undefined],
+      ["players.0.portfolio.positions.growth", undefined],
+      ["players.0.portfolio.nisa.year", undefined],
+      ["players.0.career.wageIndex", undefined],
+      ["players.0.insurance.liability", undefined],
+      ["players.1.stats", undefined],
+      ["players.0.streams", undefined],
+      ["players.0.loans", [null]],
+      ["players.0.flags", [1]],
+      ["players.0.history.0", {}],
+      ["players.0.family.childAges", ["3"]],
+      ["market.0", null],
+      ["resolved", [{ eventId: 1 }]],
+      [`pending.${HUMAN_ID}`, { eventId: "no-such-event", square: "life" }],
+      ["yearIndex", 999],
+      ["config.rules", "constructor"],
+    ];
+    for (const [path, value] of broken) expect([path, loads(path, value)]).toEqual([path, false]);
+  });
+
+  test("70歳の終了まで、どの時点のセーブも読み込める", () => {
+    const storage = new MemoryStorage();
+    const check = (session: Session): void => {
+      saveSession(storage, session);
+      expect(loadSession(storage)).not.toBeNull();
+    };
+    for (const [seed, jobId] of [
+      [1, "athlete"],
+      [2, "office"],
+      [3, "doctor"],
+    ] as const) {
+      let session = startSession({
+        name: "通し",
+        jobId,
+        seed,
+        cpus: [
+          { strategy: "steady", jobId: "auto" },
+          { strategy: "highRisk", jobId: "auto" },
+          { strategy: "panic", jobId: "auto" },
+        ],
+      });
+      check(session);
+      while (!session.game.finished) {
+        session = act(session, {
+          type: "setPlan",
+          playerId: HUMAN_ID,
+          plan: { monthlyInvest: 10_000, useNisa: true },
+        });
+        session = act(session, { type: "roll", playerId: HUMAN_ID, lane: "challenge" });
+        check(session);
+        if (phaseOf(session) === "event") {
+          const choice = availableChoices(session.game, HUMAN_ID)[0];
+          if (!choice) throw new Error("選択肢がありません");
+          session = act(session, { type: "choose", playerId: HUMAN_ID, choiceId: choice.id });
+          check(session);
+        }
+        session = finishYear(session);
+        check(session);
+      }
+    }
+  }, 60_000);
+
   test("例外を投げるストレージでも落ちない", () => {
     const storage = new ThrowingStorage();
     const session = sample();

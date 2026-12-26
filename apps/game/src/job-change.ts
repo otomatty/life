@@ -5,6 +5,7 @@ import {
   type Job,
   type JobCategory,
   type JobChangeCheck,
+  jobById,
   type PlayerState,
   setJob,
   type Yen,
@@ -69,4 +70,14 @@ export function jobChangeList(
 /** 雇われる働き方と自営業のあいだで変わるか */
 export function crossesEmploymentKind(fromSelfEmployed: boolean, toSelfEmployed: boolean): boolean {
   return fromSelfEmployed !== toSelfEmployed;
+}
+
+/**
+ * その職業をいつまで続けられるかの説明。
+ * 引退のある職業は、引退年齢の年の決算で次の職業に移る（year.ts と同じ）。
+ */
+export function retirementText(job: Job): string {
+  if (job.exit) return `${job.exit.age}歳で引退し、${jobById(job.exit.to).name}に変わる`;
+  if (job.kind === "selfEmployed") return "定年はない。ゲームの終わりまで働ける";
+  return "65歳で定年になる";
 }

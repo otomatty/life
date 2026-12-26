@@ -11,6 +11,7 @@ import {
   chartTickValues,
   chartX,
   chartY,
+  fitChartLabel,
   formatChartTick,
   nearestIndex,
   niceChartStep,
@@ -153,5 +154,27 @@ describe("グラフの名前", () => {
     expect(shortChartName("you", "あなた", true)).toBe("あなた");
     expect(shortChartName("cpu1", "CPU1 コツコツ積立", false)).toBe("CPU1");
     expect(shortChartName("cpu2", "CPU2 ハイリスク・ハイリターン", false)).toBe("CPU2");
+  });
+});
+
+describe("端のラベル", () => {
+  test("下の端に集まっても、全部が範囲に入り、間隔も守る", () => {
+    const ys = staggerLabelYs([18, 216, 216, 216], 16, 24, 208);
+    expect(ys).toEqual([24, 176, 192, 208]);
+  });
+
+  test("入りきらないときは、間隔を等分に縮める", () => {
+    expect(staggerLabelYs([50, 50, 50, 50], 16, 10, 40)).toEqual([10, 20, 30, 40]);
+  });
+
+  test("長い名前は幅に収まるように省略し、短い名前はそのまま", () => {
+    for (const size of [12, 13]) {
+      expect(fitChartLabel("あなた", 48, size)).toBe("あなた");
+      expect(fitChartLabel("CPU1", 48, size)).toBe("CPU1");
+      const cut = fitChartLabel("あいうえおかきくけこさし", 48, size);
+      expect(cut.endsWith("…")).toBe(true);
+      expect(chartLabelWidth(cut, size)).toBeLessThanOrEqual(48);
+    }
+    expect(fitChartLabel("😀😀😀😀😀😀", 48, 12)).toBe("😀😀😀…");
   });
 });

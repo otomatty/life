@@ -5,13 +5,14 @@ import {
   JOB_CATEGORY_LABEL,
   JOB_KIND_LABEL,
   JOB_RISK_LABEL,
+  type Job,
   type JobCategory,
   jobById,
   jobOf,
   levelOf,
 } from "@life/engine";
 import { h } from "../dom";
-import { crossesEmploymentKind, jobChangeList } from "../job-change";
+import { crossesEmploymentKind, jobChangeList, retirementText } from "../job-change";
 import { humanPlayer, type Session } from "../session";
 import { renderHud } from "./hud";
 
@@ -33,19 +34,18 @@ function signedYen(value: number): string {
   return formatYen(0);
 }
 
-function kindTable(toSelfEmployed: boolean): HTMLElement {
+function kindTable(current: Job, target: Job): HTMLElement {
+  const toSelfEmployed = target.kind === "selfEmployed";
   const salaried = {
     pension: "働いている月の分、厚生年金の期間が増える。これまでの期間は残る",
     health: "給料から社会保険料として引かれる",
     severance: "定年のときに受け取れる。転職した時点では払われない",
-    retire: "65歳で定年になる",
     tax: "給料として計算する。給与所得控除がある",
   };
   const self = {
     pension: "厚生年金の期間は、これ以上増えない。国民年金の保険料を自分で払う",
     health: "国民健康保険の保険料を自分で払う",
     severance: "退職金はない。転職した時点でも払われない",
-    retire: "定年はない。ゲームの終わりまで働ける",
     tax: "事業の所得として計算する。青色申告の控除がある",
   };
   const from = toSelfEmployed ? salaried : self;
@@ -54,7 +54,7 @@ function kindTable(toSelfEmployed: boolean): HTMLElement {
     ["年金", from.pension, to.pension],
     ["健康保険", from.health, to.health],
     ["退職金", from.severance, to.severance],
-    ["定年", from.retire, to.retire],
+    ["定年", retirementText(current), retirementText(target)],
     ["税", from.tax, to.tax],
   ];
   const table = h("table", { class: "compare-table kind-table" });
@@ -147,7 +147,7 @@ export function renderJobChange(
         );
       }
       if (crossesEmploymentKind(current.kind === "selfEmployed", target.kind === "selfEmployed")) {
-        root.append(kindTable(target.kind === "selfEmployed"));
+        root.append(kindTable(current, target));
       }
       root.append(
         h(

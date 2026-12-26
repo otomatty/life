@@ -9,6 +9,7 @@ import {
   finalResult,
   findEvent,
   findJob,
+  GameError,
   type GameState,
   investmentProfit,
   man,
@@ -291,5 +292,20 @@ describe("イベントの効果", () => {
       ctxOf(g),
     );
     expect(investmentProfit(p.portfolio)).toBe(-man(50));
+  });
+});
+
+describe("プレイヤーのID", () => {
+  test('"constructor" も最初はサイコロを振れて、2回目は断られる', () => {
+    const game = createGame({ seed: 1 }, [{ id: "constructor", name: "A" }]);
+    const rolled = applyAction(game, { type: "roll", playerId: "constructor" });
+    const ready = { ...rolled, pending: Object.fromEntries([["constructor", null]]) };
+    expect(() => applyAction(ready, { type: "roll", playerId: "constructor" })).toThrow(
+      "今年はもうサイコロを振っています",
+    );
+  });
+
+  test('"__proto__" は使えない', () => {
+    expect(() => createGame({ seed: 1 }, [{ id: "__proto__", name: "A" }])).toThrow(GameError);
   });
 });

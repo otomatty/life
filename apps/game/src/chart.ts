@@ -184,8 +184,22 @@ export function chartAgeMarks(ages: readonly number[]): { age: number; index: nu
 }
 
 /**
- * 近いラベルを縦にずらす。元の並びで返す。
- * 下にはみ出したら全体を上げ、上にはみ出したら下げる。
+ * 幅に収まらない名前は、末尾を「…」にして短くする。
+ * 絵文字を途中で切らないように、Array.from で1文字ずつに分けて数える。
+ */
+export function fitChartLabel(text: string, maxWidth: number, fontSize: number): string {
+  if (chartLabelWidth(text, fontSize) <= maxWidth) return text;
+  const chars = Array.from(text);
+  while (chars.length > 0 && chartLabelWidth(`${chars.join("")}…`, fontSize) > maxWidth) {
+    chars.pop();
+  }
+  return `${chars.join("")}…`;
+}
+
+/**
+ * 近いラベルを縦にずらして、minY〜maxY の中に収める。元の並びで返す。
+ * 上から順に間を空け、下にはみ出した分は下の端から詰め直す。
+ * 全部が入りきらない高さのときは、間隔を等分に縮めて、上下の端を優先する。
  */
 export function staggerLabelYs(
   ys: readonly number[],
@@ -195,21 +209,16 @@ export function staggerLabelYs(
 ): number[] {
   const items = ys.map((y, index) => ({ y, index }));
   items.sort((a, b) => a.y - b.y || a.index - b.index);
-  for (let index = 1; index < items.length; index++) {
-    const prev = items[index - 1];
-    const cur = items[index];
-    if (!prev || !cur) continue;
-    if (cur.y - prev.y < minGap) cur.y = prev.y + minGap;
+  const gap = items.length > 1 ? Math.min(minGap, (maxY - minY) / (items.length - 1)) : 0;
+  let lowest = minY;
+  for (const item of items) {
+    item.y = Math.max(item.y, lowest);
+    lowest = item.y + gap;
   }
-  const last = items[items.length - 1];
-  if (last && last.y > maxY) {
-    const overflow = last.y - maxY;
-    for (const item of items) item.y -= overflow;
-  }
-  const first = items[0];
-  if (first && first.y < minY) {
-    const shift = minY - first.y;
-    for (const item of items) item.y += shift;
+  let highest = maxY;
+  for (const item of [...items].reverse()) {
+    item.y = Math.min(item.y, highest);
+    highest = item.y - gap;
   }
   const out = ys.slice();
   for (const item of items) out[item.index] = item.y;

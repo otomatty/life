@@ -288,7 +288,9 @@ export function renderTrade(
           : focusName === "asset"
             ? root.querySelector('select[name="asset"]')
             : focusName === "amount"
-              ? root.querySelector('input[name="amount"]')
+              ? // 買って現金を使い切る・全部売るなどで入力欄が消えたときは、口座の選択へ。
+                (root.querySelector('input[name="amount"]') ??
+                root.querySelector('select[name="account"]'))
               : root.querySelector(`input[name="side"][value="${focusName.slice(5)}"]`);
       if (target instanceof HTMLElement) target.focus({ preventScroll: true });
     }

@@ -31,6 +31,10 @@ let mode: Mode = "start";
 let cashDelta: number | null = null;
 let animation: BoardAnimation | null = null;
 let saveWarned = false;
+/** 転職・売買の画面へ行く前に選んでいた道。セーブには入れない。 */
+let chosenLane: Lane | undefined;
+
+const SAVE_WARNING = "この端末には保存できない";
 
 function browserStorage(): Storage | null {
   try {
@@ -49,12 +53,22 @@ function showNotice(text: string): void {
 function warnSaveOnce(): void {
   if (saveWarned) return;
   saveWarned = true;
-  showNotice("この端末には保存できない");
+  showNotice(SAVE_WARNING);
+}
+
+/** 保存できたので警告を取り下げる。操作エラーなど、別の通知は残す。 */
+function clearSaveWarning(): void {
+  if (!saveWarned) return;
+  saveWarned = false;
+  if (!(notice instanceof HTMLElement) || notice.textContent !== SAVE_WARNING) return;
+  notice.hidden = true;
+  notice.textContent = "";
 }
 
 function persist(next: Session): void {
   const store = browserStorage();
   if (!store || !saveSession(store, next)) warnSaveOnce();
+  else clearSaveWarning();
 }
 
 function announce(text: string): void {
@@ -82,7 +96,7 @@ function showError(error: unknown): void {
 function clearTransientNotice(): void {
   if (!(notice instanceof HTMLElement)) return;
   if (saveWarned) {
-    showNotice("この端末には保存できない");
+    showNotice(SAVE_WARNING);
     return;
   }
   notice.hidden = true;
@@ -115,6 +129,7 @@ function show(): void {
       store ? loadSession(store) : null,
       (loaded) => {
         session = loaded;
+        chosenLane = undefined;
         cashDelta = null;
         animation = null;
         mode = phaseOf(loaded) === "finished" ? "finished" : "play";
@@ -124,6 +139,7 @@ function show(): void {
         const store = browserStorage();
         if (store) clearSession(store);
         session = startSession(setup);
+        chosenLane = undefined;
         persist(session);
         cashDelta = null;
         animation = null;
@@ -173,6 +189,7 @@ function show(): void {
     mode = "finished";
     renderFinished(app, current, () => {
       session = null;
+      chosenLane = undefined;
       mode = "start";
       show();
     });
@@ -182,17 +199,20 @@ function show(): void {
       animating: animation !== null,
       animation,
       cashDelta,
+      chosenLane,
       onRoll: (plan, lane) => roll(plan, lane),
       onChoose: (choiceId) => choose(choiceId),
       onSettle: () => settle(),
       onAnimationDone: () => finishAnimation(),
-      onOpenJob: (plan) => {
+      onOpenJob: (plan, lane) => {
         if (!applyPlan(plan)) return;
+        chosenLane = lane;
         mode = "job";
         show();
       },
-      onOpenTrade: (plan) => {
+      onOpenTrade: (plan, lane) => {
         if (!applyPlan(plan)) return;
+        chosenLane = lane;
         mode = "trade";
         show();
       },
@@ -213,6 +233,7 @@ function roll(plan: Partial<YearPlan>, lane: Lane | undefined): void {
       ...(lane ? { lane } : {}),
     });
     session = next;
+    chosenLane = undefined;
     persist(session);
   } catch (error) {
     showError(error);

@@ -91,6 +91,8 @@ export function createGame(
   if (full.endAge <= full.startAge) throw new GameError("終了年齢は開始年齢より後にしてください");
   if (players.length === 0) throw new GameError("プレイヤーが1人以上必要です");
   for (const o of players) {
+    // "__proto__" は、IDごとの表（positions など）のキーとして正しく扱えない
+    if (o.id === "__proto__") throw new GameError(`使えないIDです: ${o.id}`);
     if (o.jobId !== undefined && !findJob(o.jobId)) {
       throw new GameError(`職業が見つかりません: ${o.jobId}`);
     }
@@ -205,7 +207,7 @@ export function applyAction(state: GameState, action: GameAction): GameState {
       const p = playerOf(game, action.playerId);
       const lane = requestedLane(action.lane);
       if (game.pending[p.id]) throw new GameError("先に今のイベントを選んでください");
-      if (game.lastRoll[p.id] !== undefined)
+      if (Object.hasOwn(game.lastRoll, p.id))
         throw new GameError("今年はもうサイコロを振っています");
       const diceSeed = game.diceState[p.id];
       if (diceSeed === undefined) throw new GameError("サイコロの状態がありません");
