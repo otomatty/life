@@ -5,24 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="人生の資産とお金の運用を、遊びながら学べるすごろくゲーム" />
     <title>life — お金を学ぶ人生ゲーム</title>
-    <style>
-      :root { color-scheme: light dark; font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; }
-      body { margin: 0 auto; max-width: 960px; padding: 24px; line-height: 1.7; }
-      table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-      th, td { padding: 6px 8px; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); text-align: right; }
-      th:first-child, td:first-child { text-align: left; }
-      .note { opacity: 0.75; font-size: 14px; margin: 4px 0; }
-      h2 { font-size: 18px; margin-top: 32px; }
-      table { margin: 12px 0; }
-    </style>
   </head>
   <body>
-    <h1>life（開発中）</h1>
-    <p class="note">
-      いまは計算エンジンの確認画面です。同じ景気の中で、5つの生き方と28種類の職業を自動で遊ばせた結果を表示します。
-      金額は開始時点の物価に直した値です。架空の市場による学習用のシミュレーションで、将来の運用成績を示すものではありません。
-    </p>
+    <p class="dev-flag">開発中</p>
+    <p id="notice" class="notice" role="status" hidden></p>
     <div id="app"></div>
+    <div id="live" class="visually-hidden" aria-live="polite"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

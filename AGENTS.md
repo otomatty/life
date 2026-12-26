@@ -11,6 +11,8 @@
 | `apps/game`       | ブラウザのゲーム（Vite）と Cloudflare Worker（Hono）。設定は `cloudflare.config.ts` |
 | `docs/`           | 設計と計画                                                                          |
 
+ゲームの画面は `apps/game/src/screens/` に置く。HTMLは `dom.ts` の `h()` で作り、`innerHTML` は使わない。
+
 ## コマンド（ルートで実行）
 
 ```sh
@@ -34,6 +36,8 @@ Cloudflare の操作は `cf` CLI を使う（Wrangler の設定ファイルは�
 - 乱数は `Rng` だけを使う（`Math.random` 禁止）。状態は `GameState` に入れ、同じ操作の列から同じ結果になるようにする。
 - 市場の乱数とイベントの乱数は種を分ける（`deriveSeed`）。全員が同じ景気を体験し、比較シミュレーションにも同じ道筋を使うため。
 - 今年の値動きは年末の決算で反映する。イベントや自動プレイが参照できるのは去年の結果（`EventContext.news`）だけ。未来が見える作りにしない。
+- 盤面は `board.ts`。サイコロは `applyAction` の `roll`（1年に1回、`lane` で道を選ぶ）。CPUの1年は `playStrategyTurn` で進める（年末の `endYear` は別）。
+- `hasEmergencyFund` と `effectiveProbability` には、いまの物価指数（`priceIndex`）を渡す。開始時点の物価の金額と、いまの金額を混ぜない。
 - `applyAction` は元の状態を変えずに新しい状態を返す。内部の関数は複製した状態を直接書き換えてよい。
 - 制度の数値（税率・NISA枠・年金額など）は `rules.ts` に集め、出典をコメントで残す。制度が変わったら年度ごとのルールを追加する。
 - ゲーム用の目安（生活費・教育費など）は `costs.ts` に集める。実際の平均額ではないことを明記する。

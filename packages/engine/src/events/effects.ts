@@ -6,7 +6,7 @@ import { clamp, man, yen } from "../money";
 import type { PlayerState } from "../player";
 import { addFlag } from "../player";
 import { ACCOUNTS, sell } from "../portfolio";
-import type { Rng } from "../rng";
+import { Rng } from "../rng";
 import type { Rules } from "../rules";
 import { addLoan, annualExpenses, coverShortfall, investAmount } from "../year";
 import type { Effect, Odds } from "./types";
@@ -25,28 +25,81 @@ export interface EffectResult {
   outcomes: boolean[];
 }
 
-/** 生活費の6か月分を、現金と預金で持てているか */
-export function hasEmergencyFund(p: PlayerState): boolean {
-  return p.cash + p.portfolio.deposit >= annualExpenses(p, 1) / 2;
+/** その年の物価での生活費6か月分を、現金と預金で持てているか */
+export function hasEmergencyFund(p: PlayerState, priceIndex: number): boolean {
+  return p.cash + p.portfolio.deposit >= annualExpenses(p, priceIndex) / 2;
+}
+
+/** 成功の見込みを動かす条件の内訳。画面で「なぜこの見込みか」を見せる。 */
+export interface OddsFactor {
+  kind: "level" | "preparation" | "news" | "buffer";
+  /** 高校生が読める説明。フラグの名前は出さない。 */
+  label: string;
+  /** 今の状況での上乗せ */
+  delta: number;
+  /**
+   * 条件を満たしたときの上乗せ。
+   * 去年の景気は、今見えている景気の上乗せと同じ。
+   * 職業のレベルは、レベル6のときの上乗せ。
+   */
+  max: number;
+}
+
+/**
+ * 成功の見込みへの上乗せを、条件ごとに分ける。
+ * 準備のフラグは1つにまとめる（画面にフラグ名を出さないため）。
+ */
+export function oddsFactors(
+  p: PlayerState,
+  news: MarketYear | null | undefined,
+  priceIndex: number,
+  odds?: Odds,
+): OddsFactor[] {
+  if (!odds) return [];
+  const factors: OddsFactor[] = [];
+  if (odds.perLevel) {
+    factors.push({
+      kind: "level",
+      label: "職業のレベル",
+      delta: (p.career.level - 1) * odds.perLevel,
+      max: 5 * odds.perLevel,
+    });
+  }
+  if (odds.flags && Object.keys(odds.flags).length > 0) {
+    let delta = 0;
+    let max = 0;
+    for (const [flag, bonus] of Object.entries(odds.flags)) {
+      max += bonus;
+      if (p.flags.includes(flag)) delta += bonus;
+    }
+    factors.push({ kind: "preparation", label: "準備してきたこと", delta, max });
+  }
+  if (odds.news) {
+    const delta = news ? (odds.news[news.regime] ?? 0) : 0;
+    factors.push({ kind: "news", label: "去年の景気", delta, max: delta });
+  }
+  if (odds.buffer) {
+    factors.push({
+      kind: "buffer",
+      label: "生活費6か月分の蓄え",
+      delta: hasEmergencyFund(p, priceIndex) ? odds.buffer : 0,
+      max: odds.buffer,
+    });
+  }
+  return factors;
 }
 
 /** その人の今の状況での成功確率。画面に「成功の見込み」として見せてよい。 */
 export function effectiveProbability(
   p: PlayerState,
   news: MarketYear | null | undefined,
+  priceIndex: number,
   base: number,
   odds?: Odds,
 ): number {
   if (!odds) return base;
   let x = base;
-  if (odds.perLevel) x += (p.career.level - 1) * odds.perLevel;
-  if (odds.flags) {
-    for (const [flag, bonus] of Object.entries(odds.flags)) {
-      if (p.flags.includes(flag)) x += bonus;
-    }
-  }
-  if (odds.news && news) x += odds.news[news.regime] ?? 0;
-  if (odds.buffer && hasEmergencyFund(p)) x += odds.buffer;
+  for (const factor of oddsFactors(p, news, priceIndex, odds)) x += factor.delta;
   return clamp(x, 0.02, 0.95);
 }
 
@@ -60,6 +113,28 @@ export function applyEffects(
   for (const effect of effects) applyEffect(p, effect, ctx, result);
   coverShortfall(p, ctx.rules, result.notes);
   return result;
+}
+
+/**
+ * effects[index] の抽選をする時点のプレイヤー。画面の「成功の見込み」に使う。
+ * 先に書かれた支払いなどを複製に適用するので、元の p は変わらない。
+ * 乱数で結果が決まる効果（chance・speculate・exp）は、選ぶ前にはわからないので飛ばす。
+ */
+export function playerAtOdds(
+  p: PlayerState,
+  effects: readonly Effect[],
+  index: number,
+  ctx: Pick<EffectContext, "market" | "rules">,
+): PlayerState {
+  const copy = structuredClone(p);
+  // applyEffect の形に合わせるための乱数。下で飛ばすので使われない。
+  const full: EffectContext = { ...ctx, rng: new Rng(0) };
+  const unused: EffectResult = { notes: [], outcomes: [] };
+  for (const effect of effects.slice(0, index)) {
+    if (effect.type === "chance" || effect.type === "speculate" || effect.type === "exp") continue;
+    applyEffect(copy, effect, full, unused);
+  }
+  return copy;
 }
 
 function applyEffect(p: PlayerState, e: Effect, ctx: EffectContext, out: EffectResult): void {
@@ -221,7 +296,9 @@ function applyEffect(p: PlayerState, e: Effect, ctx: EffectContext, out: EffectR
     case "speculate": {
       const stake = yen(Math.max(0, p.cash) * e.ratioOfCash);
       if (stake <= 0) return;
-      const win = ctx.rng.chance(effectiveProbability(p, ctx.news, e.winProbability, e.odds));
+      const win = ctx.rng.chance(
+        effectiveProbability(p, ctx.news, ctx.market.priceIndex, e.winProbability, e.odds),
+      );
       out.outcomes.push(win);
       const change = yen(stake * ((win ? e.winMultiple : e.loseMultiple) - 1));
       p.cash += change;
@@ -236,7 +313,9 @@ function applyEffect(p: PlayerState, e: Effect, ctx: EffectContext, out: EffectR
       return;
     }
     case "chance": {
-      const ok = ctx.rng.chance(effectiveProbability(p, ctx.news, e.probability, e.odds));
+      const ok = ctx.rng.chance(
+        effectiveProbability(p, ctx.news, ctx.market.priceIndex, e.probability, e.odds),
+      );
       out.outcomes.push(ok);
       for (const inner of ok ? e.success : e.failure) applyEffect(p, inner, ctx, out);
       return;

@@ -1,23 +1,29 @@
 import { describe, expect, test } from "bun:test";
 import {
   ALL_EVENTS,
+  annualExpenses,
   applyAction,
   applyEffects,
   createGame,
   currentMarket,
   type Effect,
+  effectiveProbability,
   finalResult,
   findEvent,
   findJob,
+  GameError,
   type GameState,
   investmentProfit,
   man,
+  nisaRoom,
+  playerAtOdds,
   playGame,
   Rng,
   RULES_2026,
   SQUARE_KINDS,
   STAGES,
   STRATEGIES,
+  scoreBreakdown,
 } from "../src/index";
 
 function newGame(seed = 1): GameState {
@@ -177,6 +183,66 @@ describe("ゲームの進行", () => {
     if (!a) throw new Error("プレイヤーAがいません");
     expect(finalResult(g, a).score).toBeGreaterThan(0);
   });
+
+  test("年が変わると、計画の時点でNISAの年間枠が全部戻る", () => {
+    let g = newGame(31);
+    const p = g.players[0];
+    if (!p) throw new Error("プレイヤーがいません");
+    p.cash = man(200);
+    p.plan.useNisa = true;
+    g = { ...g, players: [p] };
+    g = applyAction(g, {
+      type: "trade",
+      playerId: "a",
+      trades: [{ side: "buy", account: "tsumitate", asset: "worldIndex", amount: man(120) }],
+    });
+    expect(nisaRoom(g.players[0]?.portfolio ?? p.portfolio, RULES_2026).tsumitate).toBe(0);
+    g = applyAction(g, { type: "endYear" });
+    expect(g.yearIndex).toBe(1);
+    expect(g.finished).toBe(false);
+    const room = nisaRoom(g.players[0]?.portfolio ?? p.portfolio, RULES_2026);
+    expect(room.tsumitate).toBe(man(120));
+    expect(room.growth).toBe(man(240));
+  });
+
+  test("前の年に売った分の生涯枠は、年が変わると戻る", () => {
+    let g = newGame(32);
+    const p = g.players[0];
+    if (!p) throw new Error("プレイヤーがいません");
+    p.cash = man(200);
+    p.plan.useNisa = true;
+    g = { ...g, players: [p] };
+    g = applyAction(g, {
+      type: "trade",
+      playerId: "a",
+      trades: [{ side: "buy", account: "growth", asset: "worldIndex", amount: man(100) }],
+    });
+    g = applyAction(g, {
+      type: "trade",
+      playerId: "a",
+      trades: [{ side: "sell", account: "growth", asset: "worldIndex", amount: man(100) }],
+    });
+    const sold = g.players[0];
+    if (!sold) throw new Error("プレイヤーがいません");
+    expect(nisaRoom(sold.portfolio, RULES_2026).lifetime).toBe(man(1700));
+    g = applyAction(g, { type: "endYear" });
+    const next = g.players[0];
+    if (!next) throw new Error("プレイヤーがいません");
+    expect(nisaRoom(next.portfolio, RULES_2026).lifetime).toBe(man(1800));
+  });
+
+  test("点数の内訳の合計を四捨五入すると score と一致する", () => {
+    const g = playGame(12, [{ id: "a", strategy: "steady" }]);
+    const a = g.players.find((p) => p.id === "a");
+    if (!a) throw new Error("プレイヤーAがいません");
+    const breakdown = scoreBreakdown(g, a);
+    const result = finalResult(g, a);
+    expect(Math.round(breakdown.wealth + breakdown.happiness + breakdown.independence)).toBe(
+      breakdown.score,
+    );
+    expect(breakdown.score).toBe(result.score);
+    expect(breakdown.wealth + breakdown.happiness + breakdown.independence).toBeGreaterThan(0);
+  });
 });
 
 describe("イベントの効果", () => {
@@ -229,5 +295,74 @@ describe("イベントの効果", () => {
       ctxOf(g),
     );
     expect(investmentProfit(p.portfolio)).toBe(-man(50));
+  });
+});
+
+describe("プレイヤーのID", () => {
+  test('"constructor" も最初はサイコロを振れて、2回目は断られる', () => {
+    const game = createGame({ seed: 1 }, [{ id: "constructor", name: "A" }]);
+    const rolled = applyAction(game, { type: "roll", playerId: "constructor" });
+    const ready = { ...rolled, pending: Object.fromEntries([["constructor", null]]) };
+    expect(() => applyAction(ready, { type: "roll", playerId: "constructor" })).toThrow(
+      "今年はもうサイコロを振っています",
+    );
+  });
+
+  test('"__proto__" は使えない', () => {
+    expect(() => createGame({ seed: 1 }, [{ id: "__proto__", name: "A" }])).toThrow(GameError);
+  });
+});
+
+/** 抽選に渡された確率を記録する乱数 */
+class RecordingRng extends Rng {
+  readonly probabilities: number[] = [];
+
+  override chance(probability: number): boolean {
+    this.probabilities.push(probability);
+    return super.chance(probability);
+  }
+}
+
+describe("表示する成功の見込み", () => {
+  test("抽選で実際に使う確率と一致し、元のプレイヤーは変わらない", () => {
+    const game = newGame();
+    const player = game.players[0];
+    if (!player) throw new Error("プレイヤーがいません");
+    const market = { ...currentMarket(game), priceIndex: 1.3 };
+    const news = { ...market, regime: "boom" as const };
+    const half = annualExpenses(player, market.priceIndex) / 2;
+    // 蓄えがちょうど境目の前後になる金額も試す
+    const cashes = [0, man(300), man(500), man(1000), man(5000)].flatMap((c) => [
+      c,
+      Math.round(c * market.priceIndex + half),
+    ]);
+    let checked = 0;
+    for (const event of ALL_EVENTS) {
+      for (const choice of event.choices) {
+        for (const [index, effect] of choice.effects.entries()) {
+          if (effect.type !== "chance" && effect.type !== "speculate") continue;
+          if (!effect.odds) continue;
+          const base = effect.type === "chance" ? effect.probability : effect.winProbability;
+          for (const cash of cashes) {
+            const p = structuredClone(player);
+            p.cash = cash;
+            const before = structuredClone(p);
+            const at = playerAtOdds(p, choice.effects, index, { market, rules: RULES_2026 });
+            const shown = effectiveProbability(at, news, market.priceIndex, base, effect.odds);
+            expect(p).toEqual(before);
+            const rng = new RecordingRng(1);
+            applyEffects(p, choice.effects, { market, news, rules: RULES_2026, rng });
+            // 勝負に回すお金がないときは、抽選そのものをしない
+            if (effect.type === "speculate" && rng.probabilities.length === 0) continue;
+            // この抽選より前に、別の抽選がないこと
+            expect(`${event.id}/${choice.id}:${rng.probabilities[0]}`).toBe(
+              `${event.id}/${choice.id}:${shown}`,
+            );
+            checked += 1;
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 });

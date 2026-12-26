@@ -8,7 +8,7 @@ import {
   yearlyExp,
 } from "./career";
 import { COSTS, LIVING_HAPPINESS, STUDY_PLAN } from "./costs";
-import { jobById, levelOf } from "./jobs";
+import { type Education, type Job, jobById, levelOf, studyYearsFor } from "./jobs";
 import type { Loan } from "./loan";
 import { payLoanYear } from "./loan";
 import { type MarketYear, REGIME_LABEL, type Regime } from "./market";
@@ -458,4 +458,37 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
   p.age += 1;
   p.family.childAges = p.family.childAges.map((a) => a + 1);
   return report;
+}
+
+export interface TuitionEstimate {
+  /** 卒業までの年数 */
+  years: number;
+  /** 1年の学費（開始時点の物価） */
+  perYear: Yen;
+  /** 卒業までの学費 */
+  total: Yen;
+  /** 支援とアルバイトで足りず、奨学金になる額の目安 */
+  scholarship: Yen;
+}
+
+/**
+ * 進学する進路の学費と、奨学金になる不足の目安（開始時点の物価）。
+ * 在学中の収入と支出は決算と同じ（親の支援・アルバイト・学生の生活費・学費）。
+ * 最初の現金30万円も、決算と同じく不足の穴埋めに使う。将来の物価上昇は含めない。
+ */
+export function estimatedTuition(job: Job, education: Education): TuitionEstimate {
+  const years = studyYearsFor(job, education);
+  const perYear = job.tuitionPerYear ?? COSTS.tuition[education];
+  // createPlayer が最初に持たせる現金
+  let cash = man(30);
+  let scholarship = 0;
+  const yearly = COSTS.parentSupport + COSTS.partTime - COSTS.studentLiving - perYear;
+  for (let i = 0; i < years; i++) {
+    cash += yearly;
+    if (cash < 0) {
+      scholarship += -cash;
+      cash = 0;
+    }
+  }
+  return { years, perYear, total: yen(perYear * years), scholarship: yen(scholarship) };
 }
