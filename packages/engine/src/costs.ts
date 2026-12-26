@@ -30,6 +30,10 @@ export const COSTS = {
     up: 0.5,
     down: 0.2,
   },
+  /** 配偶者は本人と同い年で、仕事をしている場合は22〜64歳に働いたとみなす。 */
+  spouseWork: { startAge: 22, endAge: 65 },
+  /** 治療や通院などが続く場合のゲーム用の負担 */
+  injuryCare: { annual: man(80), years: 5, happiness: -8 },
   /** 学生（実家暮らし）の年間生活費 */
   studentLiving: man(60),
   /** 結婚後の生活費の倍率 */

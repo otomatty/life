@@ -1,5 +1,6 @@
-import type { GameState } from "./game";
+import { type GameState, rulesOf } from "./game";
 import { type Yen, yen } from "./money";
+import { estimatePension } from "./pension";
 import type { PlayerState } from "./player";
 import { investmentProfit } from "./portfolio";
 
@@ -12,6 +13,8 @@ export interface FinalResult {
   netWorth: Yen;
   /** 開始時点の物価に直した純資産 */
   realNetWorth: Yen;
+  /** 本人の年金の年額（開始時点の物価、手取りの目安） */
+  realPensionAnnual: Yen;
   averageHappiness: number;
   /** 金融資産が生活費の25年分に届いた年齢。届かなければ null。 */
   financialIndependenceAge: number | null;
@@ -76,11 +79,20 @@ export function finalResult(game: GameState, p: PlayerState): FinalResult {
   const averageHappiness = averageHappinessOf(p);
   const fiAge = financialIndependenceAge(p);
   const breakdown = scoreBreakdown(game, p);
+  const priceIndex = last ? (game.market[last.yearIndex]?.priceIndex ?? 1) : 1;
   return {
     playerId: p.id,
     name: p.name,
     netWorth: last?.netWorth ?? 0,
     realNetWorth: yen(realNetWorth),
+    realPensionAnnual: yen(
+      estimatePension(
+        p,
+        rulesOf(game),
+        p.career.pensionStartedAt ?? p.plan.pensionStartAge,
+        priceIndex,
+      ) / priceIndex,
+    ),
     averageHappiness: Math.round(averageHappiness * 10) / 10,
     financialIndependenceAge: fiAge,
     scamLoss: p.stats.scamLoss,

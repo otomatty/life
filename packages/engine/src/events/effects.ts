@@ -2,7 +2,15 @@ import { gainExp, scaleSalary, setJob, severancePay, shiftLevel } from "../caree
 import { COSTS } from "../costs";
 import { prepay } from "../loan";
 import type { MarketYear } from "../market";
-import { clamp, man, yen } from "../money";
+import { clamp, MAN, man, yen } from "../money";
+import {
+  catchUpPensionMonths,
+  deferredPensionCost,
+  deferredPensionIncrease,
+  estimatePension,
+  payDeferredPension,
+  qualifiesForDisabilityPension,
+} from "../pension";
 import type { PlayerState } from "../player";
 import { addFlag } from "../player";
 import { ACCOUNTS, sell } from "../portfolio";
@@ -219,6 +227,52 @@ function applyEffect(p: PlayerState, e: Effect, ctx: EffectContext, out: EffectR
         p.career.status = "retired";
       }
       return;
+    case "studentPension":
+      p.career.studentPension = e.applied ? "deferred" : "unpaid";
+      out.notes.push(
+        e.applied
+          ? "学生納付特例を申請した。学生の間の保険料は、支払いを先に延ばした期間として記録する"
+          : "学生の間の保険料は、納めていない期間（未納）として記録する",
+      );
+      return;
+    case "payDeferredPension": {
+      if (catchUpPensionMonths(p, ctx.rules) === 0) return;
+      const cost = deferredPensionCost(p, ctx.rules, scale);
+      const increase = deferredPensionIncrease(p, ctx.rules, scale);
+      p.cash -= cost;
+      payDeferredPension(p, ctx.rules);
+      out.notes.push(
+        `後から納めた保険料は${cost.toLocaleString("ja-JP")}円。65歳からの年金が1年に約${increase.toLocaleString("ja-JP")}円増える（今の物価、税や保険料を引く前）`,
+      );
+      return;
+    }
+    case "disabilityPension":
+      if (qualifiesForDisabilityPension(p, ctx.rules)) {
+        applyEffect(
+          p,
+          {
+            type: "stream",
+            id: "disability-pension",
+            label: "障害基礎年金",
+            amount: ctx.rules.pension.disabilityGrade2,
+            years: e.years,
+          },
+          ctx,
+          out,
+        );
+        out.notes.push(`障害基礎年金を受け取れることになった（このゲームでは${e.years}年間）`);
+      } else {
+        out.notes.push("保険料の未納があり、障害年金を受け取れなかった");
+      }
+      return;
+    case "pensionEstimate": {
+      const startAge = ctx.rules.pension.startAge;
+      const annual = estimatePension(p, ctx.rules, startAge, scale);
+      out.notes.push(
+        `これまでの記録だと、${startAge}歳からの年金は1年に約${Math.round(annual / MAN).toLocaleString("ja-JP")}万円（今の物価）`,
+      );
+      return;
+    }
     case "flag":
       addFlag(p, e.flag);
       return;

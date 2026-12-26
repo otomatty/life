@@ -733,21 +733,24 @@ export const DAILY_EVENTS: readonly GameEvent[] = [
     stages: ["start"],
     weight: 5,
     once: true,
-    condition: (p) => p.career.status === "student" && p.age >= 20,
+    condition: (p, { rules }) =>
+      p.career.status === "student" &&
+      p.age >= rules.pension.contributionStartAge &&
+      p.age < p.career.graduateAge,
     choices: [
       c(
         "apply",
         "学生納付特例を申請する",
         "prudent",
-        [{ type: "flag", flag: "pension-ok" }],
-        "学生は、申請すれば在学中の保険料の支払いを先に延ばせる。申請しておけば、その間に事故や病気で障害が残った時も、障害年金を受けられる。",
+        [{ type: "studentPension", applied: true }],
+        "申請して支払いを先に延ばした期間は、障害年金の納付要件では未納に数えない。老後の年金額には、あとから納めない限り入らない。10年以内ならあとから納められる。",
       ),
       c(
         "ignore",
         "よくわからないので放っておく",
         "risky",
-        [happy(-1)],
-        "申請せずに払わないままだと「未納」になる。未納の期間があると、もしもの時に障害年金などを受けられないことがある。",
+        [{ type: "studentPension", applied: false }, happy(-1)],
+        "申請せずに払わない期間は未納になり、老後の年金額にも入らない。障害年金を受けられないことがあり、あとから納められる期間も、猶予を受けた場合より短い。",
       ),
     ],
   },

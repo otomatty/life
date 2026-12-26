@@ -1,10 +1,12 @@
 import { isSalaried } from "../career";
+import { COSTS } from "../costs";
 import { man } from "../money";
+import { catchUpPensionMonths, deferredPensionCost } from "../pension";
 import { hasFlag, type PlayerState, type Stage } from "../player";
 import { investedValue } from "../portfolio";
 import { DAILY_EVENTS } from "./daily";
 import { LIFE_EVENTS } from "./life";
-import type { GameEvent } from "./types";
+import type { Effect, GameEvent } from "./types";
 import { WORK_EVENTS } from "./work";
 
 /**
@@ -20,7 +22,81 @@ const employed = (p: PlayerState): boolean => p.career.status === "employed";
 const salaried = isSalaried;
 const hasInvestments = (p: PlayerState): boolean => investedValue(p.portfolio) > 0;
 
+const injuryCare: readonly Effect[] = [
+  {
+    type: "stream",
+    id: "injury-care",
+    label: "治療や通院などの費用",
+    amount: -COSTS.injuryCare.annual,
+    years: COSTS.injuryCare.years,
+  },
+  { type: "happiness", amount: COSTS.injuryCare.happiness },
+];
+const injuryLesson =
+  "障害年金には保険料を納めた期間などの条件がある。免除や、申請して支払いを先に延ばした期間は未納に数えない。このゲームでは、納付や猶予の期間が全体の3分の2以上か、直近1年に未納がないかで判定する。";
+
 export const EVENTS: readonly GameEvent[] = [
+  {
+    id: "pension-catch-up",
+    square: "risk",
+    topic: "prepare",
+    title: "猶予していた年金の保険料",
+    scene: "pension-catch-up",
+    text: "働き始め、学生の間に支払いを先に延ばした年金の保険料を、今から納めるか考えている。",
+    stages: ["start", "twenties", "thirties"],
+    weight: 2,
+    once: true,
+    condition: (p, { rules }) => employed(p) && catchUpPensionMonths(p, rules) > 0,
+    choices: [
+      {
+        id: "pay",
+        label: "まとめて納める",
+        effects: [{ type: "payDeferredPension" }],
+        tags: ["prudent"],
+        available: (p, { rules, market }) =>
+          p.cash >= deferredPensionCost(p, rules, market.priceIndex),
+        lesson:
+          "あとから納めると、将来の年金が一生増える。長く受け取るほど増える総額は大きいが、70歳で終わるこのゲームでは元が取れないこともある。遅れて納めると保険料に加算がつくことがあるが、このゲームでは省いている。",
+      },
+      {
+        id: "wait",
+        label: "今は納めない",
+        effects: [],
+        tags: ["neutral"],
+        lesson:
+          "今使えるお金を残せる。あとから納めると将来の年金が一生増え、長く受け取るほど増える総額は大きい。70歳で終わるこのゲームでは元が取れないこともある。遅れて納める場合の加算は、このゲームでは省いている。",
+      },
+    ],
+  },
+  {
+    id: "serious-injury",
+    square: "risk",
+    topic: "prepare",
+    title: "事故で障害が残った",
+    scene: "serious-injury",
+    text: "事故のあと、治療や通院を続けることになった。これからの費用をどうまかなうか考える。",
+    stages: ["start", "twenties"],
+    weight: 2,
+    once: true,
+    condition: (p, { rules }) =>
+      p.age >= rules.pension.contributionStartAge && (employed(p) || p.career.status === "student"),
+    choices: [
+      {
+        id: "claim",
+        label: "障害年金を請求する",
+        effects: [...injuryCare, { type: "disabilityPension", years: COSTS.injuryCare.years }],
+        tags: ["prudent"],
+        lesson: injuryLesson,
+      },
+      {
+        id: "savings",
+        label: "手続きがわからないので、貯金でしのぐ",
+        effects: injuryCare,
+        tags: ["neutral"],
+        lesson: injuryLesson,
+      },
+    ],
+  },
   // ───────── 18〜22歳 ─────────
   {
     id: "first-credit-card",
@@ -994,7 +1070,7 @@ export const EVENTS: readonly GameEvent[] = [
         label: "ここで仕事をやめる",
         effects: [{ type: "retire" }, { type: "happiness", amount: 4 }],
         lesson:
-          "年金の受け取りは原則65歳から。それまでの生活費は、貯金や退職金でまかなうことになる。",
+          "年金は原則65歳から。60歳から早く受け取ることもでき、1か月早めるごとに0.4%減って一生続く。受け取りを始める年齢は計画の画面で選べる。それまでの生活費は貯金や退職金などでまかなう。",
         tags: ["neutral"],
       },
     ],
@@ -1005,7 +1081,7 @@ export const EVENTS: readonly GameEvent[] = [
     topic: "grow",
     title: "資産をどう取り崩す？",
     scene: "drawdown",
-    text: "年金だけでは少し足りない。これまで積み立てた資産をどう使おう。",
+    text: "これからの生活費を考え、これまで積み立てた資産をどう使うか決める。",
     stages: ["senior"],
     weight: 4,
     once: true,

@@ -21,6 +21,7 @@ import {
   man,
   Rng,
   RULES_2026,
+  rulesOf,
   setJob,
   takeHomePay,
   takeHomeSelfEmployed,
@@ -266,6 +267,7 @@ describe("状況で変わる成功の見込み", () => {
       estimateEffects(p, choice.effects, {
         market,
         news: { ...market, regime },
+        rules: rulesOf(g),
         happinessValue: 8 * MAN,
       });
     expect(estimate("boom").expected).toBeLessThan(0);
@@ -279,7 +281,12 @@ describe("状況で変わる成功の見込み", () => {
     p.cash = man(1000);
     const choice = findEvent("startup")?.choices.find((c) => c.id === "all-in");
     if (!choice) throw new Error("選択肢がありません");
-    const ctx = { market: currentMarket(g), news: null, happinessValue: 8 * MAN };
+    const ctx = {
+      market: currentMarket(g),
+      news: null,
+      rules: rulesOf(g),
+      happinessValue: 8 * MAN,
+    };
     const junior = estimateEffects(p, choice.effects, ctx).expected;
     p.career.level = 5;
     const senior = estimateEffects(p, choice.effects, ctx).expected;

@@ -13,6 +13,7 @@ import type { Loan } from "./loan";
 import { payLoanYear } from "./loan";
 import { type MarketYear, REGIME_LABEL, type Regime } from "./market";
 import { clamp, man, type Yen, yen } from "./money";
+import { settlePension, spousePension } from "./pension";
 import type { PlayerState, YearReport } from "./player";
 import { addFlag, totalDebt } from "./player";
 import {
@@ -26,7 +27,7 @@ import {
 } from "./portfolio";
 import type { Rng } from "./rng";
 import type { Rules } from "./rules";
-import { basicPension, earningsRelatedPension, takeHomePay, takeHomeSelfEmployed } from "./tax";
+import { takeHomePay, takeHomeSelfEmployed } from "./tax";
 
 const UNEMPLOYMENT_CHANCE: Record<Regime, number> = {
   boom: 0.005,
@@ -306,7 +307,9 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
         income += pay.takeHome;
         taxes += pay.incomeTax + pay.residentTax + pay.socialInsurance;
         p.career.employeeMonths += 12;
-        p.career.earningsTotal += gross;
+        p.career.earningsTotal += yen(
+          Math.min(gross, rules.socialInsurance.annualCap) / priceIndex,
+        );
       }
       // 経験値がたまり、レベルアップに挑戦する
       gainExp(p, yearlyExp(p), rng, notes);
@@ -318,18 +321,9 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
       }
     }
   }
-  if (p.age >= rules.pension.startAge) {
-    // 国民年金は20〜60歳の40年間すべて納めた前提（簡易モデル）
-    const basic = basicPension(rules.pension.basicFullMonths, rules);
-    const employeeYears = p.career.employeeMonths / 12;
-    const avg = employeeYears > 0 ? p.career.earningsTotal / employeeYears : 0;
-    const employeePart = earningsRelatedPension(p.career.employeeMonths, avg, rules);
-    // 年金は物価に連動するが、マクロ経済スライドで伸びは物価よりやや小さい
-    const indexation = 1 + (priceIndex - 1) * 0.8;
-    const pension = yen((basic + employeePart) * indexation * rules.pension.netRatio);
-    income += pension;
-  }
-  if (p.family.married && p.family.spouseGross > 0 && p.age < 65) {
+  income += settlePension(p, rules, priceIndex, notes);
+  income += spousePension(p, rules, priceIndex);
+  if (p.family.married && p.family.spouseGross > 0 && p.age < COSTS.spouseWork.endAge) {
     const spouse = takeHomePay(yen(p.family.spouseGross * priceIndex), p.age, rules);
     income += spouse.takeHome;
     taxes += spouse.incomeTax + spouse.residentTax + spouse.socialInsurance;
