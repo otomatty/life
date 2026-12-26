@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   ALL_EVENTS,
+  addFlag,
   annualExpenses,
   applyAction,
   applyEffects,
@@ -9,6 +10,7 @@ import {
   currentMarket,
   type Effect,
   effectiveProbability,
+  eligibleEvents,
   eventContext,
   finalResult,
   findEvent,
@@ -41,6 +43,19 @@ describe("イベントの定義", () => {
   test("IDが重複していない", () => {
     const ids = ALL_EVENTS.map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test("医師のマンション投資の電話は一度だけ起きる", () => {
+    const player = createPlayer({ id: "a", name: "A", jobId: "doctor" });
+    player.age = 35;
+    player.career.status = "employed";
+    const context = eventContext(newGame());
+    const stage = stageOf(player.age);
+    const eventId = "doctor-condo-call";
+
+    expect(eligibleEvents(player, "trap", context, stage).map((e) => e.id)).toContain(eventId);
+    addFlag(player, `event:${eventId}`);
+    expect(eligibleEvents(player, "trap", context, stage).map((e) => e.id)).not.toContain(eventId);
   });
 
   test("すべてのイベントに解説付きの選択肢がある", () => {

@@ -1775,6 +1775,7 @@ export const WORK_EVENTS: readonly GameEvent[] = [
     text: "「収入の高い人だけに」と、節税になるというマンション投資の電話が来た。契約には50万円かかり、空室や修理の費用を見込むと年30万円の赤字が15年続きそうだ。",
     stages: MID,
     weight: 3,
+    once: true,
     condition: inJob("doctor"),
     choices: [
       c(
