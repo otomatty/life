@@ -104,6 +104,12 @@ export const LIVING_HAPPINESS: Record<LivingLevel, number> = {
   comfortable: 1,
 };
 
+/**
+ * 仕事への慣れを表すゲーム用の目安。実際の測定値ではない。
+ * 効果の2割は残り、それを超える分には毎年、残りの25%ずつ慣れていく。
+ */
+export const JOB_ADAPTATION = { yearly: 0.75, floor: 0.2 } as const;
+
 /** 学びへの投資（毎年の計画で選ぶ）。お金と時間を使うが、経験値が早くたまる。 */
 export const STUDY_PLAN: Record<StudyLevel, { cost: Yen; exp: number; happiness: number }> = {
   none: { cost: 0, exp: 0, happiness: 0 },

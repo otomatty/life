@@ -103,7 +103,7 @@ export interface Job {
   cyclicality: number;
   /** 職を失うリスクの倍率（会社員の標準が1） */
   layoffRisk: number;
-  /** やりがい・負担による幸福度の変化（1年あたり） */
+  /** 就いた年のやりがい・負担による幸福度の変化。続けるほど慣れて小さくなる。 */
   happiness: number;
   /** 社会人になってから転職で就けるか */
   midCareer: boolean;

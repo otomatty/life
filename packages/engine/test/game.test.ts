@@ -39,6 +39,7 @@ import {
   setJob,
   stageOf,
 } from "../src/index";
+import { jobHappinessWeight } from "../src/year";
 
 function newGame(seed = 1): GameState {
   return createGame({ seed, endAge: 30 }, [{ id: "a", name: "A", education: "highSchool" }]);
@@ -323,6 +324,54 @@ describe("ゲームの進行", () => {
 });
 
 describe("幸福度の内訳", () => {
+  test("仕事の幸福度の重さは、就いた年の1から0.2に近づく", () => {
+    expect(jobHappinessWeight(0)).toBe(1);
+    expect(jobHappinessWeight(4)).toBeCloseTo(0.453, 3);
+    expect(jobHappinessWeight(100)).toBeCloseTo(0.2, 10);
+    expect(jobHappinessWeight(-1)).toBe(1);
+  });
+
+  test.each([
+    ["cook", "doctor", 1],
+    ["doctor", "cook", -1],
+  ])(
+    "仕事の効果は勤続で小さくなり、転職した年に元の重さに戻る（%s → %s）",
+    (firstJob, nextJob, sign) => {
+      let g = newGame();
+      const p = g.players[0];
+      if (!p) throw new Error("プレイヤーがいません");
+      setJob(p, firstJob, 1);
+
+      let previous = 0;
+      for (let year = 0; year <= 4; year++) {
+        g = applyAction(g, { type: "endYear" });
+        const factor = g.players[0]?.history
+          .at(-1)
+          ?.happinessFactors.find(({ id }) => id === "job");
+        if (!factor) throw new Error("仕事の内訳がありません");
+        expect(Math.sign(factor.amount)).toBe(sign);
+        if (year === 0) expect(factor.amount).toBe(sign);
+        else expect(Math.abs(factor.amount)).toBeLessThan(Math.abs(previous));
+        previous = factor.amount;
+      }
+
+      const current = g.players[0];
+      if (!current) throw new Error("プレイヤーがいません");
+      // 医師は通常の転職では選べないため、職業を変える共通処理を使う。
+      setJob(current, nextJob, 1);
+      const report = applyAction(g, { type: "endYear" }).players[0]?.history.at(-1);
+      expect(report?.happinessFactors.find(({ id }) => id === "job")).toEqual({
+        id: "job",
+        amount: -sign,
+      });
+    },
+  );
+
+  test("仕事の効果が0なら、決算に仕事の内訳が出ない", () => {
+    const report = applyAction(newGame(), { type: "endYear" }).players[0]?.history[0];
+    expect(report?.happinessFactors.some(({ id }) => id === "job")).toBe(false);
+  });
+
   test.each([1, 11, 31])("5つの方針で、毎年と一生の合計が幸福度の差に合う（種%d）", (seed) => {
     for (const strategy of Object.keys(STRATEGIES)) {
       const g = playGame(seed, [{ id: "a", strategy }]);
