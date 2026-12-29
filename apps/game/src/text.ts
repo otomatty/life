@@ -1,6 +1,7 @@
 import {
   ASSET_IDS,
   ASSETS,
+  BASE_HAPPINESS,
   BOARD,
   type Effect,
   type EffectContext,
@@ -9,6 +10,10 @@ import {
   FORK_START,
   formatYen,
   type GameState,
+  HAPPINESS_FACTOR_LABEL,
+  HAPPINESS_FACTORS,
+  type HappinessFactor,
+  type HappinessFactorId,
   INVEST_ASSET_IDS,
   type InvestAssetId,
   type Lane,
@@ -54,6 +59,47 @@ export function signedPercent(rate: number): string {
   if (value > 0) return `+${body}%`;
   if (value < 0) return `−${body}%`;
   return "0%";
+}
+
+function signedHappiness(tenths: number): string {
+  if (tenths > 0) return `+${tenths / 10}`;
+  if (tenths < 0) return `−${Math.abs(tenths) / 10}`;
+  return "0";
+}
+
+/** 表に出す幸福度の内訳。0.1点を1として計算し、丸めた後も合計を合わせる。 */
+export function happinessBreakdown(
+  current: number,
+  factors: readonly HappinessFactor[],
+  previous = BASE_HAPPINESS,
+) {
+  const currentTenths = Math.round(current * 10);
+  const change = currentTenths - Math.round(previous * 10);
+  const amounts = new Map<HappinessFactorId, number>();
+  for (const { id, amount } of factors) {
+    if (id !== "drift") amounts.set(id, (amounts.get(id) ?? 0) + amount);
+  }
+  const rounded = new Map(
+    HAPPINESS_FACTORS.map((id) => [id, Math.round((amounts.get(id) ?? 0) * 10)]),
+  );
+  const sum = [...rounded.values()].reduce((total, amount) => total + amount, 0);
+  rounded.set("drift", change - sum);
+  const rows = [...rounded].flatMap(([id, amount]) =>
+    amount === 0 ? [] : [{ label: HAPPINESS_FACTOR_LABEL[id], value: signedHappiness(amount) }],
+  );
+  return { current: currentTenths / 10, change: change / 10, rows, total: signedHappiness(change) };
+}
+
+export function happinessLine(
+  { current, change }: ReturnType<typeof happinessBreakdown>,
+  firstYear: boolean,
+): string {
+  if (change === 0) {
+    return firstYear ? `幸福度は${current}です。` : `幸福度は${current}で、前年と変わりません。`;
+  }
+  const reference = firstYear ? `はじめの${BASE_HAPPINESS}` : "前年";
+  const direction = change > 0 ? "上がりました" : "下がりました";
+  return `幸福度は${current}で、${reference}より${Math.abs(change)}${direction}。`;
 }
 
 function signedPoints(delta: number): string {

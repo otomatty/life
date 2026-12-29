@@ -7,15 +7,14 @@ import {
   shiftLevel,
   yearlyExp,
 } from "./career";
-import { COSTS, LIVING_HAPPINESS, STUDY_PLAN } from "./costs";
+import { BASE_HAPPINESS, COSTS, LIVING_HAPPINESS, STUDY_PLAN } from "./costs";
 import { type Education, type Job, jobById, levelOf, studyYearsFor } from "./jobs";
 import type { Loan } from "./loan";
 import { payLoanYear } from "./loan";
 import { type MarketYear, REGIME_LABEL, type Regime } from "./market";
 import { clamp, man, type Yen, yen } from "./money";
 import { settlePension, spousePension } from "./pension";
-import type { PlayerState, YearReport } from "./player";
-import { addFlag, totalDebt } from "./player";
+import { addFlag, HAPPINESS_FACTORS, type PlayerState, totalDebt, type YearReport } from "./player";
 import {
   applyMarketReturns,
   buy,
@@ -407,19 +406,34 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
   const restructured = restructureIfOverwhelmed(p, priceIndex, notes);
 
   // 7. 幸福度
-  let happiness = p.happiness + LIVING_HAPPINESS[p.plan.living];
-  if (p.career.status === "employed") {
-    happiness += jobOf(p).happiness + STUDY_PLAN[p.plan.study].happiness;
-  }
-  if (p.loans.some((l) => l.kind === "revolving")) happiness -= 3;
-  if (restructured) happiness -= 15;
-  if (squeezed) happiness -= 1;
   const monthly = expenses / 12;
   const buffer = monthly > 0 ? (p.cash + p.portfolio.deposit) / monthly : 12;
-  if (buffer < 1) happiness -= 2;
-  else if (buffer >= 6) happiness += 1;
-  happiness += (50 - happiness) * 0.05;
-  p.happiness = clamp(Math.round(happiness), 0, 100);
+  const working = p.career.status === "employed";
+  const factors = {
+    event: p.happinessFromEvents,
+    living: LIVING_HAPPINESS[p.plan.living],
+    job: working ? jobOf(p).happiness : 0,
+    study: working ? STUDY_PLAN[p.plan.study].happiness : 0,
+    savings: buffer >= 6 ? 1 : 0,
+    shortage: buffer < 1 ? -2 : 0,
+    revolving: p.loans.some((l) => l.kind === "revolving") ? -3 : 0,
+    restructured: restructured ? -15 : 0,
+    squeezed: squeezed ? -1 : 0,
+    drift: 0,
+    limit: 0,
+  };
+  // 出来事の分はすでに反映済み。決算の分を足してから、ふだんの幸福度に近づける。
+  let happiness = p.happiness + factors.living;
+  happiness += factors.job + factors.study;
+  happiness += factors.revolving;
+  happiness += factors.restructured;
+  happiness += factors.squeezed;
+  happiness += factors.shortage + factors.savings;
+  factors.drift = (BASE_HAPPINESS - happiness) * 0.05;
+  happiness += factors.drift;
+  p.happiness = clamp(happiness, 0, 100);
+  factors.limit = p.happiness - happiness;
+  p.happinessFromEvents = 0;
 
   // 8. 来年に向けて（昇給・加齢）
   // 賃金の水準は物価と景気で変わる。昇給の中心はレベルアップ。
@@ -443,6 +457,9 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
     livingCost: expenses,
     lifestyle: p.career.status === "student" ? 0 : livingSpend(p),
     happiness: p.happiness,
+    happinessFactors: HAPPINESS_FACTORS.flatMap((id) =>
+      factors[id] === 0 ? [] : [{ id, amount: factors[id] }],
+    ),
     jobId: p.career.jobId,
     jobLevel: p.career.level,
     gross: grossThisYear,

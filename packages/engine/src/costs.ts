@@ -94,6 +94,9 @@ export const COSTS = {
   revolvingRate: 0.15,
 } as const;
 
+/** はじめの幸福度。時間がたつと、この値に近づく。 */
+export const BASE_HAPPINESS = 50;
+
 /** 生活水準ごとの幸福度の変化（1年あたり） */
 export const LIVING_HAPPINESS: Record<LivingLevel, number> = {
   frugal: -1,

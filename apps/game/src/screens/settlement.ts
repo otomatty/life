@@ -1,15 +1,26 @@
-import { findEvent, findJob, formatYen, levelOf } from "@life/engine";
+import { BASE_HAPPINESS, findEvent, findJob, formatYen, levelOf } from "@life/engine";
 import { h } from "../dom";
 import { humanPlayer, phaseOf, type Session } from "../session";
-import { lastYearLines } from "../text";
+import { happinessBreakdown, happinessLine, lastYearLines } from "../text";
 import { renderHud } from "./hud";
 
-function happinessLine(current: number, previous: number | undefined): string {
-  if (previous === undefined) return `幸福度は${current}です。`;
-  const diff = current - previous;
-  if (diff === 0) return `幸福度は${current}で、前年と変わりません。`;
-  if (diff > 0) return `幸福度は${current}で、前年より${diff}上がりました。`;
-  return `幸福度は${current}で、前年より${Math.abs(diff)}下がりました。`;
+export function renderHappinessTable(
+  { rows, total }: ReturnType<typeof happinessBreakdown>,
+  title: string,
+): HTMLDivElement {
+  const row = (label: string, value: string) =>
+    h("tr", {}, h("th", {}, label), h("td", { class: "num" }, value));
+  const table = h(
+    "table",
+    { class: "money-table", ariaLabel: title },
+    h(
+      "tbody",
+      {},
+      rows.map(({ label, value }) => row(label, value)),
+    ),
+    h("tfoot", {}, row("合計", total)),
+  );
+  return h("div", { class: "table-wrap" }, table);
 }
 
 export function settlementAnnouncement(session: Session): string {
@@ -67,13 +78,26 @@ export function renderSettlement(root: HTMLElement, session: Session, onNext: ()
     moneyBody.append(h("tr", {}, h("th", {}, label), h("td", { class: "num" }, value)));
   }
   money.append(moneyBody);
+  const happiness = happinessBreakdown(report.happiness, report.happinessFactors, prev?.happiness);
   root.append(
     h("h2", {}, "お金の出入り"),
     h("div", { class: "table-wrap" }, money),
     h("p", {}, netDiff),
     h("h2", {}, "暮らしと仕事"),
-    h("p", {}, happinessLine(report.happiness, prev?.happiness)),
+    h("p", {}, happinessLine(happiness, prev === undefined)),
   );
+  if (happiness.rows.length > 0) {
+    const happinessTitle = "幸福度を動かしたもの";
+    root.append(
+      h("h3", {}, happinessTitle),
+      renderHappinessTable(happiness, happinessTitle),
+      h(
+        "p",
+        { class: "note" },
+        `うれしい出来事も大変な出来事も、時間がたつと気持ちは少しずつふだん（${BASE_HAPPINESS}）に戻ります。`,
+      ),
+    );
+  }
   if (job) {
     root.append(
       h("p", {}, `${job.name}　レベル${report.jobLevel}　${levelOf(job, report.jobLevel).title}`),

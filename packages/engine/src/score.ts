@@ -1,7 +1,12 @@
 import { type GameState, rulesOf } from "./game";
 import { type Yen, yen } from "./money";
 import { estimatePension } from "./pension";
-import type { PlayerState } from "./player";
+import {
+  HAPPINESS_FACTORS,
+  type HappinessFactor,
+  type HappinessFactorId,
+  type PlayerState,
+} from "./player";
 import { investmentProfit } from "./portfolio";
 
 /** 生活費の何年分の金融資産があれば「経済的に自立した」とみなすか（年4%の取り崩しの目安） */
@@ -48,6 +53,20 @@ function averageHappinessOf(p: PlayerState): number {
   return p.history.length > 0
     ? p.history.reduce((s, r) => s + r.happiness, 0) / p.history.length
     : p.happiness;
+}
+
+/** これまでの決算で幸福度が動いた分を、要素ごとに合計する。 */
+export function happinessTotals(p: PlayerState): HappinessFactor[] {
+  const totals = new Map<HappinessFactorId, number>();
+  for (const report of p.history) {
+    for (const { id, amount } of report.happinessFactors) {
+      totals.set(id, (totals.get(id) ?? 0) + amount);
+    }
+  }
+  return HAPPINESS_FACTORS.flatMap((id) => {
+    const amount = totals.get(id) ?? 0;
+    return amount === 0 ? [] : [{ id, amount }];
+  });
 }
 
 /**
