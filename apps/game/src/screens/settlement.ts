@@ -95,6 +95,8 @@ export function renderSettlement(root: HTMLElement, session: Session, onNext: ()
         "p",
         { class: "note" },
         `うれしい出来事も大変な出来事も、時間がたつと気持ちは少しずつふだん（${BASE_HAPPINESS}）に戻ります。`,
+        report.happinessFactors.some(({ id }) => id === "job") &&
+          "仕事のやりがいや負担にも、同じ仕事を続けるほど慣れていきます。仕事が変わると、また大きくなります。",
       ),
     );
   }

@@ -7,7 +7,7 @@ import {
   shiftLevel,
   yearlyExp,
 } from "./career";
-import { BASE_HAPPINESS, COSTS, LIVING_HAPPINESS, STUDY_PLAN } from "./costs";
+import { BASE_HAPPINESS, COSTS, JOB_ADAPTATION, LIVING_HAPPINESS, STUDY_PLAN } from "./costs";
 import { type Education, type Job, jobById, levelOf, studyYearsFor } from "./jobs";
 import type { Loan } from "./loan";
 import { payLoanYear } from "./loan";
@@ -247,6 +247,12 @@ export function investAmount(p: PlayerState, asset: InvestAssetId, amount: Yen, 
   return spent;
 }
 
+/** 同じ仕事を続けた年数に応じた、やりがい・負担の重さ。 */
+export function jobHappinessWeight(years: number): number {
+  const { yearly, floor } = JOB_ADAPTATION;
+  return floor + (1 - floor) * yearly ** Math.max(0, years);
+}
+
 /** 1年分の決算。プレイヤーの状態を直接書き換え、結果の報告を返す。 */
 export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
   const { market, rules, rng, yearIndex } = ctx;
@@ -412,7 +418,7 @@ export function settleYear(p: PlayerState, ctx: YearContext): YearReport {
   const factors = {
     event: p.happinessFromEvents,
     living: LIVING_HAPPINESS[p.plan.living],
-    job: working ? jobOf(p).happiness : 0,
+    job: working ? job.happiness * jobHappinessWeight(p.age - p.career.jobChangedAt) : 0,
     study: working ? STUDY_PLAN[p.plan.study].happiness : 0,
     savings: buffer >= 6 ? 1 : 0,
     shortage: buffer < 1 ? -2 : 0,
